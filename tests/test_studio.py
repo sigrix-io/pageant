@@ -11,10 +11,11 @@ label to its corner and its seconds on every page, the spotlight to coming up wh
 and to being down while the page scrolls to the next, a step to scrolling only to what is not in
 view (a control in a sticky top bar is, and Chromium would scroll the page under the bar for it),
 and a paste to one input; and the film (``film.py``): the page's time moving a frame at a time, on
-a page on another site as well, which Chromium starts a renderer for with its own clock, the
-pointer drawn along its path a point a frame, the camera framing a spotlight and coming back out, a
-still screen held in one file, a zoomed frame taken whole, and a click while zoomed that goes to
-another page not stopping it; and a phone's screen, filmed upright with the overlay laid out for it.
+a page on another site as well, which Chromium starts a renderer for with its own clock, a frame
+from another site drawn by its page's renderer, the pointer drawn along its path a point a frame,
+the camera framing a spotlight and coming back out, a still screen held in one file, a zoomed frame
+taken whole, and a click while zoomed that goes to another page not stopping it; and a phone's
+screen, filmed upright with the overlay laid out for it.
 
 They drive the browser, so they take the record extra and a Chromium: Playwright's own
 (``playwright install chromium``) or the one ``PAGEANT_CHROMIUM`` names. Where either is missing
@@ -198,6 +199,18 @@ PAGES = {
         for seconds in (1.4, 4)
     },
     "/b": _other("Page B"),
+    # A frame from another site (localhost is not 127.0.0.1) that asks for an agent cluster of its own, on
+    # screen, as a payment form is: Stripe's Checkout page draws its card form in a frame from
+    # js.stripe.com, and every frame of Stripe's answers Origin-Agent-Cluster: ?1.
+    "/framed": _other(
+        "A page with a frame from another site",
+        "<script>addEventListener('DOMContentLoaded', () => {"
+        " const frame = document.createElement('iframe'); frame.id = 'other';"
+        " frame.style.cssText = 'width:600px;height:300px;border:0';"
+        " frame.src = location.origin.replace('127.0.0.1', 'localhost') + '/own-cluster';"
+        " document.body.append(frame); });</script>",
+    ),
+    "/own-cluster": _other("A page in an agent cluster of its own"),
     "/slow": _other("A slow page"),
     "/done": _other("Posted"),
     # Painted well before its DOMContentLoaded, which waits for a deferred script that is slow to come.
@@ -225,6 +238,8 @@ class _Pages(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/javascript" if path.endswith(".js") else "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if path == "/own-cluster":
+            self.send_header("Origin-Agent-Cluster", "?1")
         self.end_headers()
         self.wfile.write(data)
 
@@ -981,6 +996,34 @@ def test_a_page_on_another_site_keeps_the_films_time_however_far_the_machines_cl
     # Moved as far as the frames take it, not held at its first keyframe until the frames catch up
     # with the page's time three seconds later.
     assert seen["moved"] == pytest.approx(seen["frames"] * 100 / 60, abs=2 * 100 / 60)
+
+
+def test_a_frame_that_asks_for_an_agent_cluster_of_its_own_is_drawn_by_its_pages_renderer(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.card(None)
+        await s.page.goto(s.page.url + "framed")
+        await s.page.frame_locator("#other").locator("h1").wait_for()
+        inner = next(frame for frame in s.page.frames if frame.url.startswith("http://localhost:"))
+        seen["origin keyed"] = await inner.evaluate("() => window.originAgentCluster")
+        # Playwright drives a frame drawn by a renderer of its own through a session of its own.
+        try:
+            await s.page.context.new_cdp_session(inner)
+            seen["own renderer"] = True
+        except PlaywrightError as error:
+            assert "does not have a separate CDP session" in str(error)
+            seen["own renderer"] = False
+        await s.film.frames(30)
+
+    _filmed(tmp_path, run, chromium)
+
+    # It asked for one, and has it: the header reached Chromium.
+    assert seen["origin keyed"] is True
+    # Yet the page's renderer draws it, so the frame is painted when the film paints the page.
+    assert seen["own renderer"] is False
 
 
 def test_a_request_that_never_ends_costs_the_film_one_wait_rather_than_one_a_frame(

@@ -101,6 +101,13 @@ described in `VERSIONING.md`.
 
 ### Fixed
 
+- A frame from another site that asks for an agent cluster of its own (`Origin-Agent-Cluster: ?1`) is
+  drawn by its page's renderer (`--disable-site-isolation-trials` in `film.FLAGS`). Every frame of
+  Stripe's Checkout page asks, its card form's too, and with them in a renderer of their own Chromium
+  stopped painting once a lesson arrived on the page, in every rehearsal; with them in the page's, in
+  none. Deterministic mode already refuses
+  `--site-per-process`; this turns off the isolation a page can still ask for, and leaves Playwright's
+  own `--disable-features` list as it is.
 - A frame whose answer is lost no longer holds the film for ever. A page that went to another while its
   time moved on a frame could take with it the renderer that would have said so, and the film waited,
   idle, until the recording was killed. It asks again every `STUCK` seconds, and paints the frame

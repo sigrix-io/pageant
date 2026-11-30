@@ -48,8 +48,13 @@ from pageant.camera import WIDTH
 
 #: Frames a second.
 FPS = 60
-#: What Chromium's headless shell is started with, so it paints only when asked and keeps the page's time.
-FLAGS = ("--enable-begin-frame-control", "--deterministic-mode")
+#: What Chromium's headless shell is started with, so it paints only when asked and keeps the page's time,
+#: and draws a frame from another site with its page. Deterministic mode refuses ``--site-per-process``, but
+#: a frame that asks for an agent cluster of its own (``Origin-Agent-Cluster: ?1``, as every frame of
+#: Stripe's Checkout page does, its card form's too) was still given a renderer of its own, and on that page
+#: Chromium stopped painting the film's frames. The last switch turns off that isolation, and no more:
+#: Playwright's own ``--disable-features`` list stays as it is, which another of those switches would replace.
+FLAGS = ("--enable-begin-frame-control", "--deterministic-mode", "--disable-site-isolation-trials")
 #: Seconds the film waits for a fetch before it lets the page's time run past it.
 STUCK = 2.0
 #: How many times the film asks again, ``STUCK`` seconds apart, for the page's time to move on a frame
