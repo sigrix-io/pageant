@@ -11,7 +11,7 @@ a voice that runs on your computer over music made there, and writes a folder of
 | File | What it is |
 | --- | --- |
 | `video.mp4` | the video: 1080p, 60 fps, H.264 and AAC, with its chapters as markers desktop players show |
-| `cover.jpg` | its poster, which is the title card |
+| `cover.jpg` | its poster, which is the title card (the video's first frame, for a film with none) |
 | `captions.vtt` | its captions: every line spoken, including those over a card |
 | `chapters.vtt` | its chapters, for a web page's video player |
 | `chapters.txt` | its chapters as lines for a YouTube description, which YouTube turns into chapters |
@@ -108,11 +108,11 @@ A `Lesson` holds:
 | Field | What it is |
 | --- | --- |
 | `page` | its page (below), which names the folder it records into |
-| `title` | the title card, which is also the poster: `kicker`, `title` and `sub` |
+| `title` | the title card, which is also the poster: `kicker`, `title` and `sub`; the video's name in its file and its report, whether it opens on a card or not |
 | `narration` | every line, by key: `text` is the caption, and `spoken` what the voice says instead, if anything |
 | `run` | its steps |
 | `app` | the product it films, and how to start it (below) |
-| `voice` | Kokoro's voice, `af_heart` unless it says |
+| `voice` | Kokoro's voice, `af_heart` unless it says; or a blend of several, a mapping of voices to weights such as `{"am_onyx": 0.6, "am_michael": 0.4}`, spoken in the weighted mean of their styles (below) |
 | `color_scheme` | `light` or `dark`, as the browser asks the page for |
 | `setup` | steps on the page before the recording starts, so a lesson starts where the one before left off |
 | `commands` | stand-in programs put first on the app's `PATH` and the terminal's, each a name and the script this Python runs |
@@ -122,27 +122,34 @@ A `Lesson` holds:
 | `pronounce` | words the voice says differently from how they are written, respelled in every line it speaks while the captions keep the written form: `{"example.io": "example dot eye oh"}` |
 | `loudness` | the mix's loudness in LUFS, set in two passes: -16 unless it says, the level web players expect, or -14, what YouTube plays every video at |
 | `zoom` | how far the camera may zoom in on what a spotlight shows: 1, the default, never zooms; 2 shows it up to twice as large (below) |
+| `title_card` | whether the video opens on the title card: `True`; `False` opens on the page, and the poster is the video's first frame (below) |
+| `pointer` | whether the pointer is drawn, and the ripple a click makes: `True`; `False` draws neither, and the mouse is not moved until a step moves it (below) |
+| `captions_drawn` | whether captions are drawn into the picture: `True`; `False` draws none, and `captions.vtt` still has every line (below) |
+| `music` | what plays under the voice: Pageant's own bed unless it says; `None` for none; the path of an audio file; or a function of a length in seconds that returns the track, an array of shape `(samples, 2)` at 48 kHz (below) |
+| `duck` | how far the voice presses the music down, as a multiple of a tutorial's: 1 unless it says; 0.5 about half as far; 0 not at all; up to 6 (below) |
+| `page_clock` | a function on the page, such as `"window.render"`, that the film calls with the video's time before every frame, so a page drawn from its time is filmed frame by frame; unset, the page runs on the film's time as a product's does (below) |
 
 A lesson's steps call the studio, `s`:
 
 | Step | What it does |
 | --- | --- |
-| `s.card(spec, ms)`, `s.card(None)` | a title card over the page, with the product's mark; `None` lifts it. `spec`'s `points` are a short list under the title, numbered, or ticked with `"checks": True` for a recap; `"mark": ""` draws it with no mark |
+| `s.card(spec, ms)`, `s.card(None)` | a title card over the page, with the product's mark; `None` lifts it (a lesson with `title_card=False` opens with none up). `spec`'s `points` are a short list under the title, numbered, or ticked with `"checks": True` for a recap; `"mark": ""` draws it with no mark |
 | `s.tell(spec, key, ms, at)` | a card whose points come up one at a time while the line `key` is spoken over it: the first as the voice starts, each next at its share of the line in `at` (evenly, if none), so a line that names them in order shows each as it is said |
 | `s.chapter(title)` | the label on screen, and a chapter of the video from here on |
-| `s.say(key_or_text, ms)` | a caption, held as long as its voice, or long enough to read; a shorter `ms` lets the voice run on under the steps that follow |
+| `s.say(key_or_text, ms)` | a caption, held as long as its voice, or long enough to read; a shorter `ms` lets the voice run on under the steps that follow. With `captions_drawn=False` none is drawn, and `captions.vtt` has it all the same |
 | `s.voice(key, ms)` | a line spoken with no caption on screen, as over a card; the captions file still has it |
 | `s.quiet()` | takes the caption down |
 | `s.spot(locator)`, `s.spot(None)` | dims the page around an element, once a scroll to it has stopped; the spotlight comes up where the element is, and one already up is taken down while the page scrolls there. With the lesson's `zoom`, or `zoom=` for this one, the camera moves in on it |
-| `s.glide(locator)`, `s.click(locator)` | moves the cursor there as a hand would, along a gently curved path that speeds up and slows down, a point a frame, once the page has stopped scrolling to it and once a view transition it is in is over, and clicks, with a sound, where the element is when the mouse goes down |
+| `s.glide(locator)`, `s.click(locator)` | moves the cursor there (drawn unless the lesson has `pointer=False`, which leaves the mouse moving and clicking all the same) as a hand would, along a gently curved path that speeds up and slows down, a point a frame, once the page has stopped scrolling to it and once a view transition it is in is over, and clicks, with a sound, where the element is when the mouse goes down |
 | `s.arrive(url)` | waits for the page a step went to, loaded: `url` is its address, a glob such as `"**/checkout/done"`, a regular expression, or a function of the address |
 | `s.type(locator, text)` | types as a person does, a key every frame or more |
 | `s.paste(locator, text)` | puts text in at once, as a paste does, for words too long to watch being typed |
 | `s.terminal(title, where)` | leaves the page for a terminal |
 | `s.shell(command)` | types a command at the terminal's prompt, runs it for real, and shows what it prints as it prints it |
 | `s.sleep(ms)` | waits |
+| `s.clock()` | the seconds of the video so far, to the frame: what a lesson's `page_clock` is called with |
 | `async with s.cut():` | leaves out of the video what the steps inside take, as an edit cuts a wait (a payment processing, a slow page): the page's time runs on, and the video goes from the frame before to the frame after, its captions, voice and clicks where they were |
-| `s.thumbnail()` | chooses the frame on screen as the YouTube thumbnail's picture (below) |
+| `s.thumbnail()` | chooses the frame on screen as the YouTube thumbnail's picture (below); in the lesson's own recording too, where it has `captions_drawn=False`, as no caption is in the frame |
 | `s.page` | the Playwright page itself, for anything else |
 
 A step that goes to another page (a link, a form post, a server redirect such as a checkout's)
@@ -219,6 +226,80 @@ and the pointer is a fingertip that presses in on a tap. A step keeps what it po
 captions, which sit higher than a computer's. The page fills the frame at a phone's own size, so the
 camera does not move: a lesson on a phone's screen takes no `zoom`, no thumbnail and no YouTube cut,
 and keeps its captions in the picture, where a vertical video's viewers read them.
+
+### A film that is not a tutorial
+
+A lesson opens on its title card, draws a pointer and captions over the page, speaks in one voice
+and plays Pageant's own calm bed under it, ducked as far as a tutorial's. Each is a field of the
+lesson, and a lesson that is not a product's tutorial, such as an animated page with a score of its
+own, says what it does without or instead. A lesson that says none of it records as it always did.
+
+```python
+LESSON = Lesson(
+    ...,
+    title_card=False,  # opens on the page, whose first frame is the poster
+    pointer=False,  # no cursor, and no ripple where a step clicks
+    captions_drawn=False,  # none drawn into the picture; captions.vtt still has every line
+    music=Path("score.wav"),  # a file; None for none; or a function of a length in seconds
+    duck=0.4,  # the voice presses the music 0.4 times as far down as a tutorial's
+    voice={"am_onyx": 0.6, "am_michael": 0.4},  # a blend of two voices
+    page_clock="window.render",  # the page is drawn from the video's time, a frame at a time
+)
+```
+
+- **The title card, the pointer and the captions** are switched off one at a time. A lesson with no
+  pointer moves no mouse until a step does, and its steps still click. A lesson with no title card
+  opens on the page, so a step that wants a card calls `s.card` itself. `title` is still the video's
+  name in its file and its report.
+- **`music`** is mixed under the voice at the level the bed is, from the video's start. A file is
+  anything ffmpeg reads, cut at the video's end; a track shorter than the video plays once, and is
+  not looped. A function is called once, with the seconds the video lasts and a second more, and
+  returns floats between -1 and 1 in an array of shape `(samples, 2)`, stereo at 48 kHz, made for that
+  level as the bed is (near full scale), or the recording stops with what is wrong with it. A lesson with no narration has no sound, as it always had
+  none, unless it names music of its own; `music=None` with narration is the voice alone.
+- **`duck`** is how far the voice presses the music down, as a multiple of a tutorial's: 1 takes a
+  steady tone about 4 dB lower while a line is spoken, 0.5 about half as far, 0 not at all, and each
+  more deepens it, to 6.
+- **A blended `voice`** is the weighted mean of the voices' styles in Kokoro (`am_onyx` and
+  `am_michael` above, 60 and 40 per cent): the weights are shares, so they need not add up to 1. A
+  clip is kept in the voice cache under the blend it was spoken in, so a changed weight speaks the line
+  again and a lesson with one voice keeps the clips it had. `python -m pageant.narrate` takes one voice
+  by name.
+- **`page_clock`** names a function on the page, as an expression (`"window.render"`; a method keeps
+  its object), which the film calls with the video's time in seconds before it paints each frame, and
+  waits for, whether it is `async` or not: frame `n` of the video is drawn by `render(n / 60)`, from
+  `render(0)` for the first frame, whatever the machine takes to paint it. A page that is a function
+  of its time is filmed exactly, where one that runs on timers is filmed as a product's is. The page's
+  own timers do not run while the function is called. The video starts once the function is there (a
+  page that never has it stops the recording, with that said), a page that does not have it later
+  (another document) is left as it is until the film is on one that has, and a function that throws
+  stops the recording with what it said, and at what time. A
+  step's `cut()` holds the page's time, as it holds the video's. A lesson with a page clock is also
+  encoded from a list with one entry for each frame (`pageant.film.concat(shots, by_frame=True)`)
+  rather than a list that gives each file its seconds, which ffmpeg 6 times in 1/25 of a second for
+  a JPEG, so that one frame in twelve of a 60 fps video comes out repeated and another skipped.
+
+A script that drives `pageant.film.Film` itself starts it rolling inside the `before` hook, ahead of the
+call that draws time 0 (`film.roll()` documents it):
+
+```python
+starting, first = False, 0
+
+
+async def before(number: int) -> None:
+    global starting, first
+    if starting:  # a step set it, to start the video with the next frame...
+        starting, first = False, number
+        film.roll()  # ...which is the first one kept...
+    if film.rolling:  # ...and is drawn for time 0
+        await film.cdp.send("Runtime.evaluate", {"expression": f"window.render({(number - first) / 60})"})
+
+
+film.before = before
+```
+
+Rolling from a step that has waited for a frame instead keeps the frame being painted by then, whose
+hook has already run: the page, drawn for a time before 0, is the video's first frame.
 
 ### Rehearsing
 
