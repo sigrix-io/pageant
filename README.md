@@ -29,8 +29,12 @@ Bailey's four video lessons on [sigrix.io](https://sigrix.io/learn/tag/bailey) w
 You need Python 3.11 or later and ffmpeg on the `PATH`.
 
 ```bash
-pip install "pageant[record]"
+pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"
 ```
+
+Pageant is not on PyPI yet (0.1.0 is unreleased), so `pip install "pageant[record]"` finds
+nothing; this installs it from GitHub, and `pageant @ git+https://github.com/sigrix-io/pageant`
+alone leaves the `record` extra out (below).
 
 ```bash
 playwright install chromium

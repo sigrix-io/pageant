@@ -101,6 +101,10 @@ described in `VERSIONING.md`.
 
 ### Fixed
 
+- The install command in the README, and the one `pageant record` and `pageant rehearse` print when
+  the record extra is missing, named `pageant[record]` on PyPI, where there is no `pageant` yet, so it
+  failed. They install from GitHub, `pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"`,
+  until a release is published.
 - A frame from another site that asks for an agent cluster of its own (`Origin-Agent-Cluster: ?1`) is
   drawn by its page's renderer (`--disable-site-isolation-trials` in `film.FLAGS`). Every frame of
   Stripe's Checkout page asks, its card form's too, and with them in a renderer of their own Chromium
