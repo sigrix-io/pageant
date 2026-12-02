@@ -4,7 +4,9 @@ The bed was one progression of 24 seconds, played the same way from its intro to
 lesson of five minutes heard it come round a dozen times. It goes in sections now: the bed's own
 progression opens it and comes back between three others, and the arpeggio changes its figure
 each section and rests for one now and then. These hold the plan to that, and the sound to the
-same length always giving the same track.
+same length always giving the same track. A lesson can also play music of its own (``Lesson.music``):
+a function that makes a track as the bed does, which the mix takes only as stereo floats, and which is
+written as the bed always was, so a lesson that names none is mixed under the file it always had.
 
 The bed takes numpy, which only the record extra installs: without it these are skipped, unless
 ``PAGEANT_STUDIO_TESTS=required``, as CI's studio job sets it.
@@ -13,10 +15,14 @@ The bed takes numpy, which only the record extra installs: without it these are 
 from __future__ import annotations
 
 import os
+import wave
+from pathlib import Path
 
 import pytest
 
 try:
+    import numpy as np
+
     from pageant import music
 except ModuleNotFoundError as missing:
     if os.environ.get("PAGEANT_STUDIO_TESTS") == "required":
@@ -97,3 +103,60 @@ def test_the_same_length_always_gives_the_same_track_at_minus_one_dbfs() -> None
     assert first.shape == (30 * music.RATE, 2)
     assert (first == again).all()
     assert abs(float(abs(first).max()) - 10 ** (-1 / 20)) < 1e-9
+
+
+def test_the_beds_wav_is_the_one_it_always_was(tmp_path: Path) -> None:
+    # What ``music.write`` made before a lesson could name its own music: the bed, clipped and in 16 bits.
+    # A lesson that names none is mixed under exactly this file, so the track a tutorial gets is unchanged.
+    music.write(tmp_path / "bed.wav", 8)
+
+    pcm = (np.clip(music.compose(8), -1, 1) * 32767).astype("<i2")
+    with wave.open(str(tmp_path / "bed.wav"), "rb") as clip:
+        assert (clip.getnchannels(), clip.getsampwidth(), clip.getframerate()) == (2, 2, music.RATE)
+        assert clip.readframes(clip.getnframes()) == pcm.tobytes()
+
+
+def test_a_track_a_lessons_music_makes_is_written_as_the_bed_is(tmp_path: Path) -> None:
+    track = np.stack([np.linspace(-1, 1, 480), np.linspace(1, -1, 480)], axis=1)
+
+    music.write_track(tmp_path / "own.wav", music.checked(track))
+
+    with wave.open(str(tmp_path / "own.wav"), "rb") as clip:
+        samples = np.frombuffer(clip.readframes(clip.getnframes()), "<i2").reshape(-1, 2)
+    assert samples.shape == (480, 2)
+    assert samples[0].tolist() == [-32767, 32767]
+    assert samples[-1].tolist() == [32767, -32767]
+
+
+def test_a_track_beyond_full_scale_is_clipped_not_wrapped(tmp_path: Path) -> None:
+    music.write_track(tmp_path / "loud.wav", music.checked(np.array([[2.0, -3.0], [0.0, 0.5]])))
+
+    with wave.open(str(tmp_path / "loud.wav"), "rb") as clip:
+        samples = np.frombuffer(clip.readframes(clip.getnframes()), "<i2").reshape(-1, 2)
+    assert samples.tolist() == [[32767, -32767], [0, 16383]]
+
+
+@pytest.mark.parametrize(
+    ("track", "reason"),
+    [
+        (np.zeros(480), r"array of shape \(480,\); stereo at 48 kHz is \(samples, 2\)"),
+        (np.zeros((2, 480)), r"array of shape \(2, 480\)"),
+        (np.zeros((480, 1)), r"array of shape \(480, 1\)"),
+        (np.zeros((0, 2)), r"array of shape \(0, 2\).*with a sample or more"),
+        (np.zeros((480, 2), dtype=np.int16), "of int16, not floats between -1 and 1"),
+        (np.full((480, 2), np.inf), "samples that are not numbers"),
+        ([[0.0, 0.0]] * 480 + [[0.0, np.nan]], "samples that are not numbers"),
+        (None, r"array of shape \(\)"),
+    ],
+    ids=["mono", "channels first", "one channel", "no samples", "integers", "infinite", "a list with a NaN", "nothing"],
+)
+def test_a_track_that_is_not_stereo_floats_is_refused_with_whose_it_is_and_why(track: object, reason: str) -> None:
+    with pytest.raises(ValueError, match=f"^The film's music .*{reason}"):
+        music.checked(track, "The film's music")
+
+
+def test_a_track_of_stereo_floats_is_taken_as_it_is() -> None:
+    track = np.zeros((480, 2), dtype=np.float32)
+
+    assert music.checked(track) is track
+    assert music.checked(track.tolist()).shape == (480, 2), "a list of rows is an array"

@@ -6,12 +6,18 @@ The model's two files, about 120 MB, are fetched the first time a line has to be
 from the kokoro-onnx project's release on GitHub, checked against the SHA-256 below, and
 kept in the cache folder. Each line's clip is kept there too, by its words, voice and speed,
 so a lesson recorded again speaks nothing it has spoken before.
+
+A voice is one of Kokoro's by name, or a blend of several: a mapping of names to weights, such as
+``{"am_onyx": 0.6, "am_michael": 0.4}``, which speaks in the weighted mean of their style vectors.
+The clip's key holds the blend, so changing a weight speaks the lines again and nothing else does.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import math
 import os
 import shutil
 import sys
@@ -82,11 +88,56 @@ def _write_wav(path: Path, audio: np.ndarray, rate: int) -> None:
         out.writeframes(pcm.tobytes())
 
 
-class Voice:
-    """One voice, loaded the first time it has a line to say."""
+#: How many places a blend's shares are rounded to, so the same blend spelled with weights that differ
+#: only by a rounding error (``0.7, 0.2, 0.1`` against ``7, 2, 1``) keeps its key, and so its clips.
+PLACES = 6
 
-    def __init__(self, name: str = "af_heart", speed: float = 1.0, lang: str = "en-us") -> None:
-        self.name, self.speed, self.lang = name, speed, lang
+
+def blend(voices: Mapping[str, float]) -> dict[str, float]:
+    """A blend's voices, each with its share of one, in the order of their names.
+
+    The weights are relative: ``{"am_onyx": 60, "am_michael": 40}`` and ``{"am_onyx": 0.6,
+    "am_michael": 0.4}`` are one blend, at 0.6 and 0.4. A voice with no weight is left out, so is one
+    whose share rounds away to nothing. Raises ``ValueError`` for a name that is not a string, a
+    weight that is not a finite number of zero or more, or a blend with no voice in it.
+    """
+
+    wanted: dict[str, float] = {}
+    for name, weight in voices.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"A voice in a blend is named by a string, not {name!r}.")
+        if not isinstance(weight, int | float) or not math.isfinite(weight) or weight < 0:
+            raise ValueError(f"The weight of {name} in a blend is a number of zero or more, not {weight!r}.")
+        if weight:
+            wanted[name] = float(weight)
+    total = sum(wanted.values())
+    shares = {name: share for name, weight in sorted(wanted.items()) if (share := round(weight / total, PLACES))}
+    if not shares:
+        raise ValueError("A blend needs a voice with a weight above zero.")
+    return shares
+
+
+class Voice:
+    """One voice, or a blend of several, loaded the first time it has a line to say.
+
+    A blend is a mapping of voice names to weights (``blend``): it speaks in the weighted mean of its
+    voices' style vectors, and ``name`` holds its shares, so what a clip is cached by tells it from
+    each voice in it. A blend of one voice is that voice.
+    """
+
+    def __init__(self, name: str | Mapping[str, float] = "af_heart", speed: float = 1.0, lang: str = "en-us") -> None:
+        #: The shares of a blend of two voices or more; empty for one voice, which ``name`` is.
+        self.shares: dict[str, float] = {}
+        if isinstance(name, str):
+            self.name = name
+        else:
+            shares = blend(name)
+            if len(shares) == 1:
+                self.name = next(iter(shares))
+            else:
+                self.shares = shares
+                self.name = "blend:" + json.dumps(shares, separators=(",", ":"))
+        self.speed, self.lang = speed, lang
         self._kokoro: Any = None
 
     def kokoro(self) -> Any:
@@ -97,8 +148,21 @@ class Voice:
             self._kokoro = Kokoro(str(folder / MODEL), str(folder / VOICES))
         return self._kokoro
 
+    def _style_of(self, name: str) -> np.ndarray:
+        try:
+            return np.asarray(self.kokoro().get_voice_style(name), dtype=np.float32)
+        except KeyError:
+            # What Kokoro says of a voice it has not, for the voice a line is spoken in by name.
+            raise ValueError(f"Voice {name} not found in available voices") from None
+
+    def style(self) -> np.ndarray:
+        """The blend's style vector: its voices' own, each taken at its share and added."""
+
+        return np.sum([self._style_of(name) * share for name, share in self.shares.items()], axis=0, dtype=np.float32)
+
     def say(self, words: str, path: Path) -> None:
-        audio, rate = self.kokoro().create(words, voice=self.name, speed=self.speed, lang=self.lang)
+        voice = self.style() if self.shares else self.name
+        audio, rate = self.kokoro().create(words, voice=voice, speed=self.speed, lang=self.lang)
         # A short fade at each end, so no clip starts or stops with a click.
         ramp = min(len(audio) // 4, int(rate * 0.012))
         if ramp:
@@ -121,6 +185,8 @@ def speak(
     clips = {}
     for key, line in lines.items():
         words = spoken(line.get("spoken") or line["text"], pronounce or {})
+        # ``voice.name`` is one voice's own name, whose key is what it always was, or a blend's shares:
+        # a blend's clips are its own, and a weight changed speaks the line again.
         name = hashlib.sha256(f"{voice.name}|{voice.speed}|{voice.lang}|{words}".encode()).hexdigest()[:20]
         path = folder / f"{name}.wav"
         if not path.exists():

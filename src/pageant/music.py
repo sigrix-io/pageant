@@ -9,16 +9,25 @@ throughout, a soft bass, and a quiet plucked arpeggio between the intro and the 
 takes a new figure each section and now and then rests for one, with a synthetic room over all
 of it. 48 kHz stereo, peaking at -1 dBFS; mixdown.py ducks it under the voice. The same length
 always gives the same track.
+
+``compose`` is also what a lesson's music is, by default (``Lesson.music``): a function of a length
+in seconds that returns the track, an array of shape ``(samples, 2)`` of floats between -1 and 1. A
+lesson that wants other music names the path of an audio file, or a function of its own that makes
+its track as ``compose`` does, or ``None`` for none (``Score``); ``checked`` holds what a function
+makes to the shape the mix takes.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import random
 import sys
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeAlias
 
 import numpy as np
 
@@ -228,13 +237,44 @@ def compose(seconds: float) -> np.ndarray:
     return np.asarray(mix / np.abs(mix).max() * 10 ** (-1 / 20))
 
 
-def write(path: Path, seconds: float) -> None:
-    pcm = (np.clip(compose(seconds), -1, 1) * 32767).astype("<i2")
+#: What plays under a lesson's voice: a function of a length in seconds that makes the track (``compose``
+#: is the bed's), the path of an audio file, or ``None`` for no music.
+Score: TypeAlias = Callable[[float], np.ndarray] | str | os.PathLike[str] | None
+
+
+def checked(track: object, source: str = "The music") -> np.ndarray:
+    """``track`` as the mix takes it, or ``ValueError`` saying what is wrong with it.
+
+    Stereo at 48 kHz, as ``compose`` makes it: floats between -1 and 1 in an array of shape
+    ``(samples, 2)``, with at least one sample. ``source`` names whose it is, in what is said.
+    """
+
+    samples = np.asarray(track)
+    if samples.ndim != 2 or samples.shape[1] != 2 or not samples.shape[0]:
+        raise ValueError(
+            f"{source} is an array of shape {samples.shape}; stereo at {RATE // 1000} kHz is (samples, 2), "
+            "with a sample or more."
+        )
+    if not np.issubdtype(samples.dtype, np.floating):
+        raise ValueError(f"{source} is of {samples.dtype}, not floats between -1 and 1.")
+    if not np.isfinite(samples).all():
+        raise ValueError(f"{source} holds samples that are not numbers (NaN or infinite).")
+    return samples
+
+
+def write_track(path: Path, track: np.ndarray) -> None:
+    """``track`` (``checked``) as a 16-bit stereo WAV at 48 kHz; what is beyond full scale is clipped."""
+
+    pcm = (np.clip(track, -1, 1) * 32767).astype("<i2")
     with wave.open(str(path), "wb") as out:
         out.setnchannels(2)
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes(pcm.tobytes())
+
+
+def write(path: Path, seconds: float) -> None:
+    write_track(path, compose(seconds))
 
 
 if __name__ == "__main__":
