@@ -37,6 +37,7 @@ import contextlib
 import json
 import math
 import mimetypes
+import os
 import shutil
 import tempfile
 import threading
@@ -50,11 +51,13 @@ from typing import Any, Literal
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import FloatRect, Frame, Locator, Page, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from pageant import apps, bundle, camera, loudness, mixdown, narrate, report, timeline
+from pageant import apps, bundle, camera, loudness, mixdown, music, narrate, report, timeline
 from pageant.apps import App, Running
 from pageant.camera import LANDSCAPE, WHOLE, Screen, View
-from pageant.film import FLAGS, FPS, Film, concat
+from pageant.film import FLAGS, FPS, PAINT_SECONDS, Film, concat
+from pageant.music import Score
 
 HERE = Path(__file__).resolve().parent
 #: The frame a lesson chose for its thumbnail (``Studio.thumbnail``), in the work folder.
@@ -106,6 +109,24 @@ IN_VIEW = """(el, band) => {
 }"""
 
 
+def _clock_defined(clock: str) -> str:
+    """A function for the page to wait on: whether ``clock`` (``Lesson.page_clock``) names a function there yet."""
+
+    return f"() => {{ try {{ return typeof ({clock}) === 'function'; }} catch (error) {{ return false; }} }}"
+
+
+def _clock_call(clock: str, seconds: float) -> str:
+    """The call that draws the page at ``seconds``: ``clock`` called with it as the expression names it, so a
+    method keeps its object; awaited, for a function that is ``async``. ``false`` where the page has no such
+    function in the document it is on, which is a page between documents."""
+
+    return (
+        "(async () => {"
+        f" try {{ if (typeof ({clock}) !== 'function') return false; }} catch (error) {{ return false; }}"
+        f" await ({clock})({json.dumps(seconds)}); return true; }})()"
+    )
+
+
 @dataclass(frozen=True)
 class Mark:
     """A product's mark, drawn on the title cards: the address its app serves it at, and the file.
@@ -129,7 +150,9 @@ class Lesson:
     run: Callable[[Studio], Awaitable[None]]
     #: The app the lesson films, and how to start it (``apps.py``).
     app: App
-    voice: str = "af_heart"
+    #: Kokoro's voice by name, or a blend of several: a mapping of names to weights, ``{"am_onyx": 0.6,
+    #: "am_michael": 0.4}``, which speaks in the weighted mean of their style vectors (``narrate.py``).
+    voice: str | Mapping[str, float] = "af_heart"
     color_scheme: Literal["light", "dark"] = "light"
     #: Steps before the recording starts, on the page itself (``studio.page``): what an
     #: earlier lesson showed, so this one starts where it left off.
@@ -161,6 +184,35 @@ class Lesson:
     #: or a phone's held upright, ``camera.PHONE``, for a vertical video, where the page is laid out for
     #: a phone and the overlay too, and the captions stay in the picture, as such a video is watched.
     screen: Screen = LANDSCAPE
+    #: Whether the video opens on the title card (``title``, which is also the poster): up before the video
+    #: starts, for the lesson's own steps to lift. ``False`` opens on the page, and the poster is the video's
+    #: first frame. ``title`` is still the video's name in its file and its report, and the card's words
+    #: wherever the lesson's own steps draw it again.
+    title_card: bool = True
+    #: Whether the pointer is drawn (``overlay.js``): the arrow, or a fingertip on a phone's screen, and the
+    #: ripple a click makes. ``False`` draws neither, and the page sees no mouse until a step moves it; a
+    #: step that glides or clicks still moves the mouse and clicks.
+    pointer: bool = True
+    #: Whether captions are drawn into the picture, as the lesson's own recording draws them. ``False``
+    #: draws none, as the YouTube cut draws none; ``captions.vtt`` has every line either way.
+    captions_drawn: bool = True
+    #: What plays under the voice (``mixdown.py``): Pageant's own bed (``music.compose``) unless it says;
+    #: ``None`` for none; the path of an audio file, which is mixed from the video's start; or a function of
+    #: a length in seconds that returns the track, an array of shape ``(samples, 2)`` of floats between -1 and
+    #: 1 at 48 kHz, made as the bed is, for the mix puts every track under the voice at the bed's level.
+    #: A lesson with no narration has no sound, as it always had, unless it names music of its own.
+    music: Score = music.compose
+    #: How deep the voice presses the music down, as a multiple of a tutorial's: 1, which takes a steady tone
+    #: about 4 dB lower while a line is spoken; 0.5 about half as far, for a film whose music is the point;
+    #: 0 not at all, up to 6 (``mixdown.py``).
+    duck: float = mixdown.DUCK
+    #: A function the page draws itself with, named as an expression (``"window.render"``), which the film
+    #: calls before each frame of the video with its time in seconds: frame ``n`` is drawn by ``render(n / 60)``,
+    #: so a page that is a function of its time is filmed frame by frame, whatever the machine takes to
+    #: paint it. It may be ``async``, though the page's own timers do not run while it is called. ``None``
+    #: leaves the page to run on the film's time, as a product's does. A video drawn so is encoded one file
+    #: for each frame (``film.concat``), so that frame ``n`` of the file is that frame.
+    page_clock: str | None = None
 
     def __post_init__(self) -> None:
         if self.screen != LANDSCAPE:
@@ -171,6 +223,19 @@ class Lesson:
                 )
             if self.thumbnail is not None:
                 raise ValueError("A YouTube thumbnail is composed for a lesson on the landscape screen only.")
+        # What the mix and the voice cannot take is refused as the lesson is made, not once it has been filmed.
+        if not isinstance(self.voice, str):
+            narrate.blend(self.voice)
+        mixdown.check_duck(self.duck)
+        if not (self.music is None or callable(self.music) or isinstance(self.music, str | os.PathLike)):
+            raise TypeError(
+                "A lesson's music is None, the path of an audio file, or a function of a length in seconds "
+                f"that makes the track, not {self.music!r}."
+            )
+        if self.page_clock is not None and not (isinstance(self.page_clock, str) and self.page_clock.strip()):
+            raise ValueError(
+                f"A lesson's page_clock is the name of a function on its page, such as 'window.render', not {self.page_clock!r}."
+            )
 
     @property
     def slug(self) -> str:
@@ -276,6 +341,10 @@ class Studio:
     #: The view the overlay was last drawn for, so a still camera on the whole screen costs no call a
     #: frame; ``None`` when a draw went unanswered, so the next frame draws again.
     _drawn_for: View | None = field(default=WHOLE, init=False, repr=False)
+    #: The video starts with the next frame (``_begin``): the film's hook for that frame rolls and starts the clock.
+    _starting: bool = field(default=False, init=False, repr=False)
+    #: Whether the page is drawn by its own clock (``Lesson.page_clock``), once the video has started.
+    _clocked: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         screen = self.lesson.screen
@@ -295,14 +364,87 @@ class Studio:
 
         await self.film.seconds(min(seconds, REHEARSAL_WAIT) if self.rehearsal else seconds)
 
+    async def _begin(self) -> None:
+        """Start the video with the next frame the film paints, and wait for that frame.
+
+        The film rolls and the studio's clock starts inside the film's hook for that frame (``_start``),
+        before the frame is painted, and so before the page is drawn for its time (``_draw_page``): the
+        frame is the video's first, at time 0. Called from here, in a step, ``Film.roll`` would keep the
+        frame already being painted, whose hook ran before the video started: with the page drawn for
+        its time, that frame shows the page at some time before 0.
+        """
+
+        clock = self.lesson.page_clock
+        if clock is not None:
+            # The page may still be loading the function it is to be drawn with.
+            try:
+                await self.page.wait_for_function(_clock_defined(clock))
+            except PlaywrightTimeoutError:
+                raise RuntimeError(
+                    f"The page has no function {clock} {WAIT_SECONDS:g} s after it loaded, "
+                    "and Lesson.page_clock names the function it is drawn with."
+                ) from None
+        self._starting = True
+        await self.film.until(self.film.hooked + 1)
+
+    def _start(self) -> None:
+        """The video starts with the frame the film is about to paint: it is kept, and it is time 0.
+
+        A rehearsal keeps no frame, so it only starts the clock, which its page clock then draws by.
+        """
+
+        if not self.rehearsal:
+            self.film.roll()
+        self.started = self.film.clock()
+        self._clocked = self.lesson.page_clock is not None
+
+    async def _draw_page(self) -> None:
+        """Draw the page at the video's time, as the lesson's page clock says: ``Lesson.page_clock`` called
+        with the seconds since the video started, before the frame it is for is painted.
+
+        The time is the frame's number over ``FPS``, worked out from the frames and not the seconds so that
+        frame ``n`` is drawn by exactly ``n / 60``; the frames a cut leaves out are left out of it too, so the
+        page stands still through one. A page between documents has nothing to draw on, or no such function
+        yet: it is asked again at the next frame. A function that throws stops the recording with what it
+        said, and one that is not answered in ``PAINT_SECONDS`` with that said.
+        """
+
+        clock = self.lesson.page_clock
+        if clock is None:
+            return
+        seconds = round(self.clock() * FPS) / FPS
+        send = self.film.cdp.send(
+            "Runtime.evaluate",
+            {"expression": _clock_call(clock, seconds), "awaitPromise": True, "returnByValue": True},
+        )
+        try:
+            answer = await asyncio.wait_for(send, PAINT_SECONDS)
+        except PlaywrightError:
+            return
+        except TimeoutError:
+            raise RuntimeError(
+                f"The page did not answer its clock, {clock}, in {PAINT_SECONDS:g} s of asking at {seconds:g} s."
+            ) from None
+        problem = answer.get("exceptionDetails")
+        if problem:
+            said = (problem.get("exception") or {}).get("description") or problem.get("text") or "an error"
+            raise RuntimeError(f"The page's clock, {clock}, failed at {seconds:g} s: {said[:400]}")
+
     async def _frame(self, number: int) -> None:
-        """Before frame ``number`` is painted: the pointer's next point on its way, and where the camera looks.
+        """Before frame ``number`` is painted: the video starts, if it is to, with this frame; the page is
+        drawn at its time, if it has a clock; the pointer's next point on its way, and where the camera looks.
 
         Run by the film before every frame, so a pointer moves a point a frame and a camera a step a
         frame, however long the steps around them take. It talks to the page over the film's own
-        connection, which waits for no page to load, so a frame is never held up by one.
+        connection, which waits for no page to load, so a frame is never held up by one. The page is
+        drawn first, so what the camera reads of it, its scroll, is as the frame will show it.
         """
 
+        if self._starting:
+            self._starting = False
+            self._start()
+        if self._clocked:
+            await self._draw_page()
         point = None
         if self._reaching is not None:
             points, first = self._reaching
@@ -727,8 +869,10 @@ class Studio:
     async def thumbnail(self) -> None:
         """Choose the frame on screen now as the YouTube thumbnail's picture (``Lesson.thumbnail``).
 
-        Only the YouTube cut takes it, as its frames hold no caption; a rehearsal and the lesson's own
-        recording take none. Where the camera has moved in on a spotlight, the picture is that view.
+        Only a recording whose frames hold no caption takes it: the YouTube cut, or the lesson's own
+        recording where the lesson draws none (``Lesson.captions_drawn``). A rehearsal, and a recording
+        that draws its captions, take none. Where the camera has moved in on a spotlight, the picture is
+        that view.
         """
 
         if self.rehearsal or self.captions_drawn or not self.film.rolling:
@@ -868,13 +1012,26 @@ async def _staged(
                 executable_path=chromium, args=[*FLAGS, f"--force-device-scale-factor={screen.scale:g}"]
             )
             context = await browser.new_context(viewport=None, color_scheme=lesson.color_scheme)
+            if not lesson.pointer:
+                # Said before the overlay's own script, which runs after it in every document and frame,
+                # so none draws a pointer even for the frame it starts in.
+                await context.add_init_script(script=f"window.__demoOptions = {json.dumps({'pointer': False})};")
             await context.add_init_script(path=HERE / "overlay.js")
             page = await context.new_page()
             page.set_default_timeout(WAIT_SECONDS * 1000)
             # The film paints from before the first page loads: a page loads only as frames are painted.
             film = Film(await context.new_cdp_session(page), frames)
             await _set_screen(film, screen)
-            studio = Studio(page, lesson, clips, work, film, rehearsal=rehearsal, captions_drawn=captions_drawn)
+            # A caption is drawn into the picture unless the YouTube cut leaves it out, or the lesson does.
+            studio = Studio(
+                page,
+                lesson,
+                clips,
+                work,
+                film,
+                rehearsal=rehearsal,
+                captions_drawn=captions_drawn and lesson.captions_drawn,
+            )
             film.before = studio._frame
             studio.terminal_url = f"http://127.0.0.1:{files.server_address[1]}/"
             studio.shell_env = {**running.env, "PYTHONUNBUFFERED": "1", "TERM": "xterm-256color"}
@@ -917,6 +1074,32 @@ async def _staged(
         running.stop()
 
 
+async def _open(studio: Studio) -> None:
+    """The lesson's first moments, before its video starts: the pointer put in the middle of the screen and
+    the title card up for the next 0.7 s, each unless the lesson does without it (``Lesson.pointer``,
+    ``Lesson.title_card``). A page with no pointer sees no mouse until a step moves it."""
+
+    lesson = studio.lesson
+    if lesson.pointer:
+        await studio.page.mouse.move(*studio.mouse)
+    if lesson.title_card:
+        await studio.card(lesson.title, 700)
+
+
+def _headline(lesson: Lesson) -> str:
+    """What the video is called in its file and its report: the title card's kicker and title with a colon
+    between, or whichever of them the lesson gave, since a film with no card may have no kicker."""
+
+    return ": ".join(part for part in (lesson.title.get("kicker"), lesson.title.get("title")) if part)
+
+
+def _has_sound(lesson: Lesson) -> bool:
+    """Whether the lesson's video has sound: lines to speak, or music of its own. A lesson with no lines and
+    the bed it has unless it says has none, as it always had, and ``None`` is no music."""
+
+    return bool(lesson.narration) or (lesson.music is not None and lesson.music is not music.compose)
+
+
 async def _capture(
     lesson: Lesson, out: Path, work: Path, chromium: str | None, *, captions_drawn: bool = True
 ) -> tuple[Studio, float]:
@@ -928,12 +1111,9 @@ async def _capture(
     frames.mkdir()
     async with _staged(lesson, out, work, chromium, clips, frames=frames, captions_drawn=captions_drawn) as studio:
         film = studio.film
-        await studio.page.mouse.move(*studio.mouse)
-        await studio.card(lesson.title, 700)
-        film.roll()
-        studio.started = film.clock()
-        await film.frames(1)
-        # The poster is the title card: the first frame the film keeps.
+        await _open(studio)
+        await studio._begin()
+        # The poster is the first frame the film keeps: the title card, where the lesson opens on one.
         if film.last_file is None:
             raise RuntimeError("The film kept no first frame, so there is no poster.")
         shutil.copyfile(film.last_file, out / bundle.COVER)
@@ -993,6 +1173,10 @@ async def record(
     lesson's own recording, whose captions are part of the picture, is what a learning site plays.
     A lesson on a phone's screen has no YouTube cut: a vertical video is watched with its captions
     in the picture.
+
+    A film that is not a tutorial says so in its lesson: it may open with no title card, draw no pointer
+    and no captions, play music of its own, duck it less, speak in a blend of voices, and have its page
+    drawn frame by frame by a clock of its own (``Lesson``). A lesson with none of it records as it always did.
     """
 
     if youtube and lesson.screen.upright:
@@ -1000,6 +1184,8 @@ async def record(
             "A lesson on a phone's screen keeps its captions in the picture, as a vertical video is watched: "
             "its own recording is the one to upload."
         )
+    if isinstance(lesson.music, str | os.PathLike) and not Path(lesson.music).is_file():
+        raise FileNotFoundError(f"There is no file for the lesson's music at {lesson.music}.")
     folder = out / bundle.YOUTUBE_CUT / lesson.slug if youtube else out / lesson.slug
     folder.mkdir(parents=True, exist_ok=True)
     # A thumbnail an earlier take left there is not this one's.
@@ -1013,19 +1199,34 @@ async def record(
     # The film's clock is the video's: each kept frame is 1/FPS of a second, and the studio's times
     # are counted from the first of them.
     seconds = sum(shot.frames for shot in shots) / FPS
-    (work / "frames.txt").write_text(concat(shots), encoding="utf-8")
+    # A page drawn by its time has every frame of the video be the frame it was drawn for, which the list
+    # a tutorial's frames are encoded from does not keep (``film.concat``).
+    by_frame = lesson.page_clock is not None
+    (work / "frames.txt").write_text(concat(shots, by_frame=by_frame), encoding="utf-8")
     mp4 = folder / bundle.VIDEO
-    picture = work / "picture.mp4" if lesson.narration else mp4
+    sound = _has_sound(lesson)
+    picture = work / "picture.mp4" if sound else mp4
     width, height = lesson.screen.frame
     mixdown.ffmpeg(
+        *(("-r", str(FPS)) if by_frame else ()),
         *("-f", "concat", "-safe", "0", "-i", str(work / "frames.txt")),
         # A zoomed frame is taken a few pixels larger than the frame (``film.SPARE``): its top-left is the frame.
         *("-vf", f"crop={width}:{height}:0:0", "-fps_mode", "cfr", "-r", str(FPS)),
         *("-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart"),
         str(picture),
     )
-    if lesson.narration:
-        mixdown.mix(list(studio.spoken), list(studio.clicks), seconds, picture, mp4, work, lesson.loudness)
+    if sound:
+        mixdown.mix(
+            list(studio.spoken),
+            list(studio.clicks),
+            seconds,
+            picture,
+            mp4,
+            work,
+            lesson.loudness,
+            music=lesson.music,
+            duck=lesson.duck,
+        )
 
     captions = [
         timeline.Cue(caption.start, stopped if caption.end is None else caption.end, caption.text)
@@ -1039,7 +1240,7 @@ async def record(
         (folder / bundle.CHAPTERS).write_text(timeline.webvtt(parts), encoding="utf-8")
         (folder / bundle.YOUTUBE_CHAPTERS).write_text(timeline.youtube_chapters(parts), encoding="utf-8")
         metadata = work / "chapters.ffmeta"
-        metadata.write_text(timeline.ffmetadata(f"{lesson.title['kicker']}: {lesson.title['title']}", parts), "utf-8")
+        metadata.write_text(timeline.ffmetadata(_headline(lesson), parts), "utf-8")
         marked = work / "marked.mp4"
         language = ("-metadata:s:a:0", "language=eng") if lesson.narration else ()
         mixdown.ffmpeg(
@@ -1059,10 +1260,10 @@ async def record(
         voiced=studio.voiced,
         runs=[shot.frames for shot in shots],
         chapters=[(part.start, part.text) for part in parts],
-        loudness=report.measure_loudness(mp4) if lesson.narration else None,
-        target=lesson.loudness if lesson.narration else None,
+        loudness=report.measure_loudness(mp4) if sound else None,
+        target=lesson.loudness if sound else None,
     )
-    report.write(folder, quality, f"{lesson.title['kicker']}: {lesson.title['title']}")
+    report.write(folder, quality, _headline(lesson))
     bundle.write_page(lesson.page, folder)
     if not keep_work:
         shutil.rmtree(work)
@@ -1099,9 +1300,8 @@ async def rehearse(
     work = Path(tempfile.mkdtemp(prefix=f"{lesson.slug}-", dir=out))
     began = time.monotonic()
     async with _staged(lesson, folder, work, chromium, {}, rehearsal=True) as studio:
-        await studio.page.mouse.move(*studio.mouse)
-        await studio.card(lesson.title, 700)
-        studio.started = studio.film.clock()
+        await _open(studio)
+        await studio._begin()
         await lesson.run(studio)
         await studio.quiet()
     if not keep_work:

@@ -29,6 +29,11 @@ is ``rolling``, and a frame the same as the one before (nothing on the page move
 again: the last file is held a frame longer. A frame can show the screen through a camera
 (``view``), a rectangle of it painted larger, crisply, through a clipped screenshot that rides
 on the next frame.
+
+A page that draws itself from the time it is given, not from its own timers (``Lesson.page_clock``),
+is drawn by ``before``, which the film waits for before it paints each frame: ``render(t)`` is called
+with the frame's time, and the frame that follows shows it. For the first frame kept to show time 0,
+the film has to start rolling inside that hook (``roll``), ahead of the call that draws time 0.
 """
 
 from __future__ import annotations
@@ -129,7 +134,9 @@ class Film:
     #: What the next frame shows: the whole screen (``None``), or a rectangle of the page, in its own
     #: (document) CSS pixels, painted to fill the frame.
     clip: dict[str, float] | None = None
-    #: Called before each frame is painted, with the frame's number, so a camera can move.
+    #: Called before each frame is painted, with the frame's number, so a camera can move, and a page that
+    #: is a function of time can be drawn at the frame's (``Studio._frame``). The film waits for it, so
+    #: what it does to the page is in the frame that is painted next, and in no frame before.
     before: Callable[[int], Awaitable[None]] | None = None
     shots: list[Shot] = field(default_factory=list)
     _base: float = field(default=0.0, init=False, repr=False)
@@ -178,7 +185,16 @@ class Film:
             raise self._failure
 
     def roll(self) -> None:
-        """Keep the frames painted from now on."""
+        """Keep the frames painted from now on.
+
+        Which frame that is depends on where this is called from. The film paints on its own, one frame
+        after another. Called inside ``before``, the frame about to be painted is the first kept, and
+        ``before`` goes on to draw the page for it. Called from outside, from a step that has waited
+        for a frame, ``before`` has already run for the frame being painted by then, and that frame is
+        the first kept: for a page drawn by its time (``Lesson.page_clock``), a frame drawn for some time
+        before 0, as the video's first. So start the film rolling inside ``before``, ahead of the call
+        that draws time 0, and frame ``n`` of the video is the page at ``n / FPS``.
+        """
 
         self.rolling = True
 
@@ -431,13 +447,26 @@ class Film:
         return self.shots[-1].file if self.shots else None
 
 
-def concat(shots: list[Shot]) -> str:
-    """The shots as ffmpeg's concat demuxer reads them: each file, held for its frames."""
+def concat(shots: list[Shot], *, by_frame: bool = False) -> str:
+    """The shots as ffmpeg's concat demuxer reads them: each file, held for its frames.
+
+    A file is held for the seconds the list gives it (``duration``), and ffmpeg keeps each file's time in the
+    time base of its own demuxer, which for a JPEG is 1/25 of a second: of the frames at 1/60 of a second,
+    some land on the same tick, and the encode that follows repeats one in twelve and skips another.
+
+    ``by_frame`` is the list for a video whose every frame has to be the frame the film painted (a page
+    drawn by its time, ``Lesson.page_clock``): each file is listed once for each frame it is held, with no
+    time at all, and the encode reads the list at ``FPS`` frames a second (``-r`` before ``-i``), so frame
+    ``n`` of the video is the ``n``th file listed and the video has no frame more.
+    """
 
     lines = []
     for shot in shots:
-        lines += [f"file '{shot.file.as_posix()}'", f"duration {shot.frames / FPS:.6f}"]
-    if shots:
+        if by_frame:
+            lines += [f"file '{shot.file.as_posix()}'"] * shot.frames
+        else:
+            lines += [f"file '{shot.file.as_posix()}'", f"duration {shot.frames / FPS:.6f}"]
+    if shots and not by_frame:
         # The demuxer takes the last file's duration only from a file after it.
         lines.append(f"file '{shots[-1].file.as_posix()}'")
     return "\n".join(lines) + "\n"

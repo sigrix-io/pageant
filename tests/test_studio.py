@@ -17,20 +17,33 @@ the camera framing a spotlight and coming back out, a still screen held in one f
 taken whole, and a click while zoomed that goes to another page not stopping it; and a phone's
 screen, filmed upright with the overlay laid out for it.
 
+And a lesson that is not a tutorial: its options for the title card, the pointer and the captions,
+each on its own and the default drawing all of them; the music, the duck and the blended voice a
+recording hands to the mix and the voice; and the page clock, a page drawn by the video's time from 0
+a frame at a time, through a cut, on a page whose function turns up late or that goes to a page with
+none, and one whose function fails or never answers. The frames of a film drawn by its clock are read
+back from the video (``SCRIPTED`` paints each one's number), and what the options do to a recording
+is read from the files it writes.
+
 They drive the browser, so they take the record extra and a Chromium: Playwright's own
 (``playwright install chromium``) or the one ``PAGEANT_CHROMIUM`` names. Where either is missing
 they are skipped, unless ``PAGEANT_STUDIO_TESTS=required``, as CI's studio job sets it. The
-thumbnail's test takes ffmpeg on the ``PATH`` too, which encodes it as a recording does.
+thumbnail's test, and the ones that record a lesson, take ffmpeg on the ``PATH`` too, which encodes
+it as a recording does.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import math
 import os
 import re
+import shutil
+import subprocess
 import threading
 import time
+import wave
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,13 +57,14 @@ from pageant.apps import Running
 REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
 
 try:
+    import numpy as np
     from playwright.async_api import Error as PlaywrightError
     from playwright.async_api import TimeoutError as PlaywrightTimeoutError
     from playwright.async_api import async_playwright
 
     # The film and the studio drive Chromium through Playwright, and the voice takes numpy: only the
     # record extra installs either.
-    from pageant import film, narrate, studio
+    from pageant import film, mixdown, music, narrate, report, studio
     from pageant.studio import Lesson, Studio
 except ModuleNotFoundError as missing:
     if REQUIRED:
@@ -169,6 +183,43 @@ HANGING = """<!doctype html>
 """
 
 
+#: A page that is drawn only by the function a lesson's ``page_clock`` names, ``window.render(t)``: eight
+#: cells, one for each bit of the number of the frame ``t`` is (``round(t * 60)``), white for a one, so the
+#: frame a picture shows can be read back from it. Grey until it is first drawn, which no frame of a film
+#: drawn by its clock may show. It keeps every time it was called with (``window.calls``), and its address
+#: can ask it to fail from a time on (``?fail=0.1``), never to answer (``?stall``), or to have no function
+#: until some milliseconds after it loads (``?late=300``).
+SCRIPTED = """<!doctype html>
+<html><head><meta charset="utf-8"><title>Drawn by its clock</title>
+<style>
+html, body { margin: 0; height: 100%; background: #808080; }
+#cells { display: flex; height: 100%; }
+#cells div { flex: 1; background: #808080; }
+</style></head>
+<body>
+  <div id="cells"></div>
+  <script>
+    const cells = document.getElementById("cells");
+    for (let bit = 0; bit < 8; bit++) cells.append(document.createElement("div"));
+    window.calls = [];
+    const asked = new URLSearchParams(location.search);
+    const define = () => {
+      window.render = async (t) => {
+        window.calls.push(t);
+        if (asked.has("fail") && t >= Number(asked.get("fail"))) throw new Error("the page cannot draw " + t);
+        if (asked.has("stall")) await new Promise(() => {});
+        const frame = Math.round(t * 60);
+        [...cells.children].forEach((cell, bit) => {
+          cell.style.background = (frame >> (7 - bit)) & 1 ? "#fff" : "#000";
+        });
+      };
+    };
+    if (asked.has("late")) setTimeout(define, Number(asked.get("late"))); else define();
+  </script>
+</body></html>
+"""
+
+
 def _transitioning(name: str, seconds: float, body: str) -> str:
     """A page that changes to the next with a view transition lasting ``seconds``, as an app's can."""
 
@@ -186,6 +237,7 @@ PAGES = {
     "/phone": PHONE,
     "/shifting": SHIFTING,
     "/hanging": HANGING,
+    "/scripted": SCRIPTED,
     **{
         f"/fade-{seconds}": _transitioning("Before", seconds, f'<a id="go" href="/faded-{seconds}">Next</a>')
         for seconds in (1.4, 4)
@@ -258,7 +310,13 @@ class _Pages(BaseHTTPRequestHandler):
 
 
 class _Site:
-    """The app these lessons film: pages, a form that posts, and redirects, as a product has."""
+    """The app these lessons film: pages, a form that posts, and redirects, as a product has.
+
+    The page it opens on is its home, or ``path`` on it (``"scripted?late=300"``).
+    """
+
+    def __init__(self, path: str = "") -> None:
+        self.path = path
 
     def start(self, work: Path, env: Mapping[str, str]) -> Running:
         server = ThreadingHTTPServer(("127.0.0.1", 0), _Pages)
@@ -268,7 +326,8 @@ class _Site:
             server.shutdown()
             server.server_close()
 
-        return Running(address=f"http://127.0.0.1:{server.server_address[1]}/", env=dict(env), ready=None, stop=stop)
+        address = f"http://127.0.0.1:{server.server_address[1]}/{self.path}"
+        return Running(address=address, env=dict(env), ready=None, stop=stop)
 
 
 FOLDER = "studio-steps"
@@ -302,12 +361,14 @@ def _rehearse(
     """``run`` rehearsed as a lesson's steps against the site, the lesson's other fields as ``lesson`` says."""
 
     staged = Lesson(
-        page=PAGE,
-        title={"kicker": "Pageant", "title": "The studio's steps", "sub": ""},
-        narration={},
-        run=run,
-        app=_Site(),
-        **lesson,
+        **{
+            "page": PAGE,
+            "title": {"kicker": "Pageant", "title": "The studio's steps", "sub": ""},
+            "narration": {},
+            "run": run,
+            "app": _Site(),
+            **lesson,
+        }
     )
     return asyncio.run(studio.rehearse(staged, out, chromium=chromium))
 
@@ -374,8 +435,12 @@ def test_the_youtube_cut_draws_no_caption_into_the_picture_and_logs_each_one(
     assert seen["logged"] == ["A line YouTube shows itself."], "the captions file still has the line"
 
 
-def _thumbnailed(tmp_path: Path, chromium: str | None, *, captions_drawn: bool) -> dict[str, Any]:
-    """A lesson that chooses its thumbnail's frame with a caption up, filmed as one cut or the other."""
+def _thumbnailed(
+    tmp_path: Path, chromium: str | None, *, captions_drawn: bool, lesson_draws: bool = True
+) -> dict[str, Any]:
+    """A lesson that chooses its thumbnail's frame with a caption up, filmed as one cut or the other:
+    ``captions_drawn`` is the cut's (``False`` for the YouTube cut), ``lesson_draws`` the lesson's own
+    (``Lesson.captions_drawn``)."""
 
     seen: dict[str, Any] = {}
     staged = Lesson(
@@ -385,6 +450,7 @@ def _thumbnailed(tmp_path: Path, chromium: str | None, *, captions_drawn: bool) 
         run=lambda s: asyncio.sleep(0),
         app=_Site(),
         thumbnail={"title": "Find *a note* fast", "brand": "Notebook"},
+        captions_drawn=lesson_draws,
     )
     frames, work = tmp_path / "frames", tmp_path / "work"
     frames.mkdir()
@@ -399,6 +465,7 @@ def _thumbnailed(tmp_path: Path, chromium: str | None, *, captions_drawn: bool) 
             s.started = s.film.clock()
             await s.say("The line on screen as the frame is chosen.", 0)
             await s.page.wait_for_function(STILL)
+            seen["on screen"] = await s.page.evaluate(READ)
             await s.thumbnail()
             s.film.rolling = False
             seen["chosen"] = (work / studio.THUMBNAIL_SHOT).is_file()
@@ -435,7 +502,19 @@ def test_the_lessons_own_recording_chooses_no_thumbnail_frame(tmp_path: Path, ch
     seen = _thumbnailed(tmp_path, chromium, captions_drawn=True)
 
     assert seen["chosen"] is False
+    assert seen["on screen"]["caption"] == "The line on screen as the frame is chosen.", "its frames hold it"
     assert not (tmp_path / bundle.THUMBNAIL).exists()
+
+
+def test_a_lesson_that_draws_no_captions_chooses_its_thumbnail_frame_in_its_own_recording(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    # Its frames hold no caption, as the YouTube cut's hold none, so the frame it chose is clear of one.
+    seen = _thumbnailed(tmp_path, chromium, captions_drawn=True, lesson_draws=False)
+
+    assert seen["on screen"]["caption"] is None, "the line is logged, not drawn"
+    assert seen["chosen"], "the frame on screen was kept"
+    assert _jpeg_size((tmp_path / bundle.THUMBNAIL).read_bytes()) == (1920, 1080)
 
 
 def test_the_page_a_link_goes_to_has_the_label_the_caption_and_the_pointer_in_its_first_frame(
@@ -920,7 +999,14 @@ def _filmed(tmp_path: Path, run: Callable[[Studio], Awaitable[None]], chromium: 
     """``run`` on a rolling film that keeps its frames, as a recording's does; the film's shots."""
 
     staged = Lesson(
-        page=PAGE, title={"kicker": "", "title": "", "sub": ""}, narration={}, run=run, app=_Site(), **lesson
+        **{
+            "page": PAGE,
+            "title": {"kicker": "", "title": "", "sub": ""},
+            "narration": {},
+            "run": run,
+            "app": _Site(),
+            **lesson,
+        }
     )
     frames, work = tmp_path / "frames", tmp_path / "work"
     frames.mkdir()
@@ -1438,3 +1524,637 @@ def test_a_frame_chromium_never_paints_stops_the_film_with_that_said(monkeypatch
 
     with pytest.raises(RuntimeError, match="Chromium painted no frame in 0.05 s of asking"):
         asyncio.run(asyncio.wait_for(painting._begin({"interval": 1000 / 60}), 5))
+
+
+def _lesson(**fields: Any) -> Lesson:
+    """A lesson with nothing to film, its fields as ``fields`` says."""
+
+    async def run(s: Studio) -> None:
+        return None
+
+    return Lesson(
+        **{
+            "page": PAGE,
+            "title": {"kicker": "Pageant", "title": "A film", "sub": ""},
+            "narration": {},
+            "run": run,
+            "app": _Site(),
+            **fields,
+        }
+    )
+
+
+def test_a_lesson_with_none_of_the_options_of_a_film_is_the_tutorial_it_always_was() -> None:
+    lesson = _lesson()
+
+    assert (lesson.title_card, lesson.pointer, lesson.captions_drawn) == (True, True, True)
+    assert lesson.music is music.compose, "the bed it always had"
+    assert lesson.duck == mixdown.DUCK == 1.0
+    assert lesson.page_clock is None
+    assert lesson.voice == "af_heart"
+    assert not studio._has_sound(lesson), "a lesson that says nothing has no sound, as it always had none"
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"voice": {}}, "needs a voice with a weight above zero"),
+        ({"voice": {"am_onyx": 0.0}}, "needs a voice with a weight above zero"),
+        ({"voice": {"am_onyx": -1.0}}, "weight of am_onyx in a blend is a number of zero or more"),
+        ({"voice": {"am_onyx": float("nan")}}, "weight of am_onyx in a blend is a number of zero or more"),
+        ({"duck": 6.5}, "ducked from 0 .* to 6 times"),
+        ({"duck": -0.5}, "ducked from 0 .* to 6 times"),
+        ({"duck": float("nan")}, "ducked from 0 .* to 6 times"),
+        ({"page_clock": ""}, "page_clock is the name of a function"),
+        ({"page_clock": "   "}, "page_clock is the name of a function"),
+        ({"page_clock": 3}, "page_clock is the name of a function"),
+    ],
+    ids=[
+        "no voice",
+        "no weight",
+        "a negative weight",
+        "a weight that is not a number",
+        "too deep a duck",
+        "a duck under 0",
+        "a duck that is not a number",
+        "no page clock",
+        "a blank page clock",
+        "a page clock that is not a name",
+    ],
+)
+def test_a_lesson_is_refused_what_the_voice_the_mix_and_the_page_cannot_take(
+    fields: dict[str, Any], problem: str
+) -> None:
+    with pytest.raises(ValueError, match=problem):
+        _lesson(**fields)
+
+
+@pytest.mark.parametrize("given", [3, ["track.wav"], b"track.wav", {"file": "track.wav"}])
+def test_a_lessons_music_is_refused_unless_it_is_none_a_path_or_a_function(given: object) -> None:
+    with pytest.raises(TypeError, match="music is None, the path of an audio file, or a function of a length"):
+        _lesson(music=given)
+
+
+def test_a_lessons_music_voice_and_clock_are_taken_as_they_are_given(tmp_path: Path) -> None:
+    def score(seconds: float) -> np.ndarray:
+        return np.zeros((int(seconds * 48_000), 2))
+
+    for given in (None, "track.wav", tmp_path / "track.wav", score, music.compose):
+        assert _lesson(music=given).music is given, "a path is looked for when the lesson is recorded, not made"
+    blend = {"am_onyx": 0.6, "am_michael": 0.4}
+    lesson = _lesson(voice=blend, duck=0.5, page_clock="window.scene.render")
+    assert (lesson.voice, lesson.duck, lesson.page_clock) == (blend, 0.5, "window.scene.render")
+
+
+def test_a_music_file_that_is_not_there_is_refused_before_anything_is_recorded(tmp_path: Path) -> None:
+    gone = tmp_path / "gone.wav"
+
+    for given in (gone, str(gone)):
+        with pytest.raises(FileNotFoundError, match="There is no file for the lesson's music at .*gone.wav"):
+            asyncio.run(studio.record(_lesson(music=given), tmp_path))
+    assert not list(tmp_path.iterdir()), "no folder, no work folder, no browser"
+
+
+@pytest.mark.parametrize(
+    ("title", "headline"),
+    [
+        (
+            {"kicker": "Notebook · lesson 1", "title": "Your first note", "sub": ""},
+            "Notebook · lesson 1: Your first note",
+        ),
+        ({"kicker": "", "title": "A film"}, "A film"),
+        ({"title": "A film"}, "A film"),
+        ({"kicker": "Notebook"}, "Notebook"),
+        ({}, ""),
+    ],
+    ids=["a tutorial's", "no kicker", "no kicker given", "no title", "neither"],
+)
+def test_the_video_is_named_by_its_cards_kicker_and_title_or_whichever_the_lesson_gave(
+    title: dict[str, str], headline: str
+) -> None:
+    assert studio._headline(_lesson(title=title)) == headline
+
+
+@pytest.mark.parametrize(
+    ("narrated", "given", "sound"),
+    [
+        (False, music.compose, False),
+        (True, music.compose, True),
+        (True, None, True),
+        (False, None, False),
+        (False, lambda seconds: np.zeros((int(seconds * 48_000), 2)), True),
+        (False, "track.wav", True),
+        (True, "track.wav", True),
+    ],
+    ids=[
+        "no lines and the bed: silent, as ever",
+        "lines and the bed",
+        "lines and no music",
+        "no lines and no music",
+        "music of its own and no lines",
+        "a music file and no lines",
+        "a music file and lines",
+    ],
+)
+def test_a_film_has_sound_when_it_has_lines_to_speak_or_music_of_its_own(
+    narrated: bool, given: music.Score, sound: bool
+) -> None:
+    narration = {"intro": {"text": "A line."}} if narrated else {}
+
+    assert studio._has_sound(_lesson(narration=narration, music=given)) is sound
+
+
+def _calls_of(seen: dict[str, Any]) -> list[float]:
+    """The times the page was drawn at, in the order it was called with them."""
+
+    calls: list[float] = seen["calls"]
+    return calls
+
+
+def test_the_page_is_drawn_for_every_frame_of_the_video_from_time_0_by_the_lessons_clock(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.film.frames(40)
+        seen["calls"] = await s.page.evaluate("window.calls")
+
+    _rehearse(tmp_path, run, chromium, app=_Site("scripted"), page_clock="window.render")
+
+    calls = _calls_of(seen)
+    assert len(calls) >= 40
+    # One call a frame, from 0, a sixtieth of a second apart: nothing drawn for a time before the video.
+    assert calls == [n / 60 for n in range(len(calls))]
+
+
+def test_a_page_with_no_clock_is_never_called(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.film.frames(20)
+        seen["calls"] = await s.page.evaluate("window.calls")
+
+    _rehearse(tmp_path, run, chromium, app=_Site("scripted"))
+
+    assert seen["calls"] == [], "the page runs on the film's time, as a product's does"
+
+
+def test_a_cut_holds_the_pages_time_and_the_frame_after_it_goes_on_from_the_one_before(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.film.frames(10)
+        async with s.cut():
+            await s.film.frames(20)
+        await s.film.frames(10)
+        seen["calls"] = await s.page.evaluate("window.calls")
+
+    _rehearse(tmp_path, run, chromium, app=_Site("scripted"), page_clock="window.render")
+
+    calls = _calls_of(seen)
+    times = sorted(set(calls))
+    assert calls == sorted(calls), "the time never goes back"
+    assert times == [n / 60 for n in range(len(times))], "and never jumps: the video has no frame for a cut's seconds"
+    assert len(calls) - len(times) >= 18, "the frames of the cut drew the time it stood at, over and over"
+
+
+def test_the_video_waits_for_a_page_whose_function_is_not_there_yet(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        seen["page time"] = await s.page.evaluate("performance.now()")
+        await s.film.frames(10)
+        seen["calls"] = await s.page.evaluate("window.calls")
+
+    # The page defines window.render 300 ms after it loads, in the page's time, which is the film's frames.
+    _rehearse(tmp_path, run, chromium, app=_Site("scripted?late=300"), page_clock="window.render", title_card=False)
+
+    assert seen["page time"] >= 300, "the video started once there was a function to draw it with"
+    calls = _calls_of(seen)
+    assert calls[0] == 0, "and its first frame is time 0, not the time the function turned up at"
+    assert calls == [n / 60 for n in range(len(calls))]
+
+
+def test_a_page_that_never_has_the_function_stops_the_recording_with_that_said(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio, "WAIT_SECONDS", 1)
+
+    async def run(s: Studio) -> None:
+        raise AssertionError("the video never starts, so no step runs")
+
+    # A page drawn by window.render, named as window.rendr: the lesson's steps would film an undrawn page.
+    with pytest.raises(RuntimeError, match=r"The page has no function window\.rendr 1 s after it loaded"):
+        _rehearse(tmp_path, run, chromium, app=_Site("scripted"), page_clock="window.rendr")
+
+
+def test_a_page_that_has_no_such_function_is_left_as_it_is_until_the_film_is_on_one_that_has(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        home = s.page.url.rsplit("/", 1)[0] + "/"
+        await s.film.frames(10)
+        await s.page.goto(home + "b")
+        await s.film.frames(20)
+        seen["elsewhere"] = await s.page.evaluate("typeof window.render")
+        await s.page.goto(home + "scripted")
+        await s.film.frames(10)
+        seen["calls"] = await s.page.evaluate("window.calls")
+        seen["clock"] = s.clock()
+
+    _rehearse(tmp_path, run, chromium, app=_Site("scripted"), page_clock="window.render")
+
+    assert seen["elsewhere"] == "undefined", "no function there, and no failure for it"
+    calls = _calls_of(seen)
+    assert calls, "drawn again on the page that has the function"
+    first = round(calls[0] * 60)
+    assert first >= 30, "at the film's time by then, not from 0 again"
+    assert calls == [(first + n) / 60 for n in range(len(calls))]
+    assert calls[-1] == pytest.approx(seen["clock"], abs=2 / 60)
+
+
+def test_a_clock_that_throws_stops_the_recording_with_what_it_said_and_when(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.film.frames(60)
+
+    with pytest.raises(
+        RuntimeError, match=r"The page's clock, window\.render, failed at 0\.1 s: .*the page cannot draw 0\.1"
+    ):
+        _rehearse(tmp_path, run, chromium, app=_Site("scripted?fail=0.1"), page_clock="window.render")
+
+
+def test_a_clock_that_never_answers_stops_the_recording_with_that_said(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(studio, "PAINT_SECONDS", 0.5)
+
+    async def run(s: Studio) -> None:
+        await s.film.frames(60)
+
+    with pytest.raises(RuntimeError, match=r"The page did not answer its clock, window\.render, in 0\.5 s"):
+        _rehearse(tmp_path, run, chromium, app=_Site("scripted?stall"), page_clock="window.render")
+
+
+@pytest.mark.parametrize("title_card", [True, False], ids=["opens on its card", "opens on the page"])
+def test_a_lesson_opens_on_its_title_card_unless_it_says_otherwise(
+    tmp_path: Path, chromium: str | None, title_card: bool
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.page.wait_for_function(STILL)
+        seen["card"] = (await s.page.evaluate(READ))["card"]
+
+    _rehearse(tmp_path, run, chromium, title_card=title_card)
+
+    assert seen["card"] == ("The studio's steps" if title_card else None)
+
+
+#: Counts the ripples the overlay draws for a click from now on, as it draws each: by an animation of its own.
+COUNT_RIPPLES = """() => {
+  const root = [...document.documentElement.children].find((el) => el.style.zIndex === "2147483000");
+  const ripple = root.children[1];
+  const animate = ripple.animate;
+  window.ripples = 0;
+  ripple.animate = function (...args) { window.ripples += 1; return animate.apply(this, args); };
+}"""
+
+
+@pytest.mark.parametrize("pointer", [True, False], ids=["draws the pointer", "draws none"])
+def test_a_lesson_draws_the_pointer_and_a_clicks_ripple_unless_it_says_otherwise(
+    tmp_path: Path, chromium: str | None, pointer: bool
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def setup(s: Studio) -> None:
+        # What the page hears of the mouse from here on, the studio's own moves included.
+        await s.page.evaluate("window.moves = 0; addEventListener('mousemove', () => { window.moves += 1; })")
+
+    async def run(s: Studio) -> None:
+        seen["moves before the first step"] = await s.page.evaluate("window.moves")
+        await s.card(None)
+        await s.page.evaluate(COUNT_RIPPLES)
+        await s.click(s.page.locator("#hero"))
+        await s.page.wait_for_function(STILL)
+        seen["pointer"] = (await s.page.evaluate(READ))["pointer"]
+        seen["ripples"] = await s.page.evaluate("window.ripples")
+        seen["clicked"] = await s.page.evaluate("window.clicked")
+        seen["moves after"] = await s.page.evaluate("window.moves")
+        await s.click(s.page.locator("#to-b"))
+        await s.arrive("**/b")
+        await s.page.wait_for_function(STILL)
+        seen["pointer on the next page"] = (await s.page.evaluate(READ))["pointer"]
+
+    _rehearse(tmp_path, run, chromium, pointer=pointer, setup=setup)
+
+    assert seen["clicked"] == 1, "the click goes to the page, drawn or not"
+    assert seen["moves after"] > 0, "and so does the mouse, as the step moves it"
+    assert (seen["pointer"] is not None, seen["pointer on the next page"] is not None) == (pointer, pointer)
+    assert seen["ripples"] == (1 if pointer else 0)
+    assert (seen["moves before the first step"] > 0) is pointer, (
+        "the pointer is put in the middle, or the mouse left alone"
+    )
+
+
+def test_a_lesson_that_draws_no_captions_still_logs_each_line_and_draws_the_rest(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.card(None)
+        await s.chapter("1 · Sell")
+        await s.say("A line the page does not draw.", 0)
+        await s.page.wait_for_function(STILL)
+        seen.update(await s.page.evaluate(READ))
+        seen["logged"] = [caption.text for caption in s.captions]
+
+    _rehearse(tmp_path, run, chromium, captions_drawn=False)
+
+    assert seen["caption"] is None, "none is drawn into the picture"
+    assert seen["label"] == "1 · Sell", "what else is on screen still is"
+    assert seen["logged"] == ["A line the page does not draw."], "the captions file has the line all the same"
+
+
+class _PaintingCDP:
+    """A page that paints what it is asked to: each frame's picture says which frame it is, and each move of the
+    page's time on is answered at once, as Chromium's budget running out."""
+
+    def __init__(self) -> None:
+        self.painted = 0
+        self.waiting: list[Callable[[Any], None]] = []
+
+    def on(self, event: str, handler: Callable[[Any], None]) -> None:
+        return None
+
+    def once(self, event: str, handler: Callable[[Any], None]) -> None:
+        self.waiting.append(handler)
+
+    async def send(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        if method == "Emulation.setVirtualTimePolicy":
+            assert params is not None
+            if params["policy"] != "pause":
+                waiting, self.waiting = self.waiting, []
+                asyncio.get_running_loop().call_soon(lambda: [handler(None) for handler in waiting])
+            return {"virtualTimeTicksBase": 1000.0}
+        if method == "HeadlessExperimental.beginFrame":
+            self.painted += 1
+            return {"screenshotData": base64.b64encode(f"frame {self.painted}".encode()).decode()}
+        return {}
+
+
+async def _rolled(folder: Path, *, inside: bool) -> dict[str, Any]:
+    """A film rolled after its fourth frame, from inside the hook of the fifth, or from a step that waited for the
+    fourth: the first frame it kept, and whether the film was rolling as that frame was drawn (as its hook ran)."""
+
+    folder.mkdir()
+    painting = film.Film(_PaintingCDP(), folder)  # type: ignore[arg-type]
+    rolling: dict[int, bool] = {}
+
+    async def before(number: int) -> None:
+        if inside and number == 5:
+            painting.roll()
+        rolling[number] = painting.rolling
+
+    painting.before = before
+    await painting.start()
+    try:
+        await painting.until(4)
+        if not inside:
+            painting.roll()
+        await painting.until(8)
+    finally:
+        await painting.stop()
+    first = int(painting.shots[0].file.read_bytes().split()[1])
+    return {"first kept": first, "drawn while rolling": rolling[first], "kept": len(painting.shots)}
+
+
+def test_a_film_rolled_inside_its_hook_keeps_first_the_frame_drawn_after_it_rolled(tmp_path: Path) -> None:
+    # Called from a hook, ``roll`` keeps the frame that hook is for, and the hook goes on to draw the page for it.
+    inside = asyncio.run(_rolled(tmp_path / "inside", inside=True))
+
+    assert inside["first kept"] == 5
+    assert inside["drawn while rolling"] is True
+
+
+def test_a_film_rolled_from_a_step_keeps_first_the_frame_already_drawn_before_it_rolled(tmp_path: Path) -> None:
+    # Called from a step, it keeps the frame in flight, whose hook has run: a page drawn by its time shows the
+    # time before the first one, as the first frame of the video. This is why the studio starts its video in the hook.
+    outside = asyncio.run(_rolled(tmp_path / "outside", inside=False))
+
+    assert outside["first kept"] == 5
+    assert outside["drawn while rolling"] is False
+
+
+def _ffmpeg_read(*arguments: str) -> bytes:
+    """What ffmpeg writes to its standard output for ``arguments``: raw pictures, as ``-f rawvideo`` makes them."""
+
+    done = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-v", "error", *arguments, "-f", "rawvideo", "-"],  # noqa: S607
+        capture_output=True,
+        check=True,
+    )
+    return done.stdout
+
+
+def _frame_codes(picture: Path) -> list[int]:
+    """The number each frame of ``picture`` (a video, or a poster) shows, read back from ``SCRIPTED``'s eight cells:
+    -1 for a frame whose cells are not all black or white, as a page not yet drawn leaves them grey."""
+
+    cells = _ffmpeg_read("-i", str(picture), "-vf", "scale=8:1:flags=area,format=gray")
+    codes = []
+    for at in range(0, len(cells), 8):
+        frame = cells[at : at + 8]
+        if any(64 < cell < 192 for cell in frame):
+            codes.append(-1)
+        else:
+            codes.append(sum(int(cell >= 192) << (7 - bit) for bit, cell in enumerate(frame)))
+    return codes
+
+
+def _brightness(picture: Path) -> int:
+    """How light the first frame of ``picture`` is on average, from 0 (black) to 255."""
+
+    return _ffmpeg_read("-i", str(picture), "-vf", "scale=1:1:flags=area,format=gray", "-frames:v", "1")[0]
+
+
+def _has_audio(video: Path) -> bool:
+    """Whether ``video`` has a sound track."""
+
+    done = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-hide_banner", "-i", str(video)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return "Audio:" in done.stderr
+
+
+def _score(seconds: float) -> np.ndarray:
+    """Music of a lesson's own: a steady stereo tone near full scale, as long as it is asked to be."""
+
+    t = np.arange(int(seconds * 48_000)) / 48_000
+    tone = np.sin(2 * np.pi * 220 * t) * 0.9
+    return np.stack([tone, tone], axis=1)
+
+
+def _work_of(out: Path) -> Path:
+    """The work folder a recording kept in ``out`` (``keep_work``)."""
+
+    [work] = [folder for folder in out.iterdir() if folder.name.startswith("studio-steps-")]
+    return work
+
+
+def test_the_list_a_tutorial_is_encoded_from_is_the_one_it_always_was(tmp_path: Path) -> None:
+    a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
+
+    listed = film.concat([film.Shot(a), film.Shot(b, 3)])
+
+    assert listed == f"file '{a}'\nduration 0.016667\nfile '{b}'\nduration 0.050000\nfile '{b}'\n"
+
+
+def test_the_list_of_a_film_encoded_by_frame_names_a_file_once_for_each_frame_it_is_held(tmp_path: Path) -> None:
+    a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
+
+    listed = film.concat([film.Shot(a), film.Shot(b, 3), film.Shot(a, 2)], by_frame=True)
+
+    assert listed == f"file '{a}'\n" + f"file '{b}'\n" * 3 + f"file '{a}'\n" * 2, "no time, and no frame more"
+
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None and not REQUIRED, reason="a recording is encoded by ffmpeg, which is not on the PATH"
+)
+
+
+@needs_ffmpeg
+def test_a_film_drawn_by_its_pages_clock_has_the_page_at_n_over_60_in_its_frame_n(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.say("A line for the captions file only.", 500)
+        # The page's time runs on through a cut; the video's does not, and the page is drawn by the video's.
+        async with s.cut():
+            await s.sleep(400)
+        await s.sleep(500)
+
+    staged = _lesson(
+        run=run,
+        app=_Site("scripted"),
+        title={"kicker": "", "title": "A page on a clock", "sub": ""},
+        title_card=False,
+        pointer=False,
+        captions_drawn=False,
+        music=None,
+        page_clock="window.render",
+    )
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium, keep_work=True))
+
+    video, folder = Path(made["video"]), Path(made["bundle"])
+    assert "duration" not in (_work_of(tmp_path) / "frames.txt").read_text(), "encoded a file for each frame"
+    codes = _frame_codes(video)
+    assert len(codes) == made["frames"] > 60
+    # Not one frame grey (the page before it was drawn), repeated or dropped: frame n of the video is the page at n/60.
+    assert codes == list(range(len(codes)))
+    assert _frame_codes(folder / bundle.COVER) == [0], "the poster is the video's first frame, the page at time 0"
+    assert not _has_audio(video), "no lines and no music of its own: no sound, as a tutorial with none has none"
+    assert "A line for the captions file only." in (folder / bundle.CAPTIONS).read_text(encoding="utf-8")
+    assert made["captions"] == 1
+    # A film with no kicker is named by its title alone, in its report as in its file.
+    assert (folder / report.MARKDOWN).read_text(encoding="utf-8").startswith("# A page on a clock\n")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("title_card", "dark"), [(True, True), (False, False)], ids=["a tutorial's", "a film's"])
+def test_a_recording_opens_on_its_title_card_and_has_it_for_its_poster_unless_the_lesson_says(
+    tmp_path: Path, chromium: str | None, title_card: bool, dark: bool
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(300)
+
+    made = asyncio.run(
+        studio.record(_lesson(run=run, title_card=title_card), tmp_path, chromium=chromium, keep_work=True)
+    )
+
+    video, folder = Path(made["video"]), Path(made["bundle"])
+    assert "\nduration " in (_work_of(tmp_path) / "frames.txt").read_text(), "encoded as it always was"
+    # The title card is dark; the page it covers is white.
+    assert (_brightness(folder / bundle.COVER) < 100) is dark
+    assert (_brightness(video) < 100) is dark, "the poster is the first frame of the video"
+    assert not _has_audio(video), "a lesson with no lines and the bed it always had is silent, as ever"
+
+
+@needs_ffmpeg
+def test_a_film_with_music_of_its_own_and_no_voice_has_that_music_for_its_sound(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    asked: list[float] = []
+
+    def score(seconds: float) -> np.ndarray:
+        asked.append(seconds)
+        return _score(seconds)
+
+    async def run(s: Studio) -> None:
+        await s.sleep(800)
+
+    staged = _lesson(run=run, music=score)
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium))
+
+    video = Path(made["video"])
+    assert asked == [pytest.approx(made["frames"] / 60 + 1)], "asked once, for the video and a second more"
+    assert _has_audio(video)
+    assert report.measure_loudness(video).integrated == pytest.approx(staged.loudness, abs=1.0)
+
+
+@needs_ffmpeg
+def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_duck_its_lesson_names(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    voices: list[narrate.Voice] = []
+
+    def speak(lines: Mapping[str, Mapping[str, str]], voice: narrate.Voice, pronounce: Any = None) -> dict[str, Any]:
+        # Kokoro's model is not needed to see who is asked to speak, or what is done with the words.
+        voices.append(voice)
+        clips = {}
+        for key in lines:
+            clip = tmp_path / f"{key}.wav"
+            t = np.arange(24_000) / 24_000
+            with wave.open(str(clip), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(24_000)
+                out.writeframes((np.sin(2 * np.pi * 300 * t) * 0.5 * 32767).astype("<i2").tobytes())
+            clips[key] = narrate.Clip(clip, 1.0)
+        return clips
+
+    mixes: list[dict[str, Any]] = []
+    mix = mixdown.mix
+
+    def mixing(*args: Any, **options: Any) -> None:
+        mixes.append(options)
+        mix(*args, **options)
+
+    monkeypatch.setattr(narrate, "speak", speak)
+    monkeypatch.setattr(mixdown, "mix", mixing)
+
+    async def run(s: Studio) -> None:
+        await s.say("intro")
+
+    blend = {"am_onyx": 0.6, "am_michael": 0.4}
+    staged = _lesson(run=run, narration={"intro": {"text": "A line, spoken."}}, voice=blend, music=_score, duck=0.5)
+
+    made = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+
+    assert [voice.shares for voice in voices] == [{"am_michael": 0.4, "am_onyx": 0.6}], (
+        "the lines are spoken in the blend"
+    )
+    assert mixes == [{"music": _score, "duck": 0.5}], "the mix is given the music and the duck the lesson names"
+    assert (made["spoken"], _has_audio(Path(made["video"]))) == (1, True)

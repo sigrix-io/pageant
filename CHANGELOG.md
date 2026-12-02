@@ -8,6 +8,29 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- A lesson that is not a tutorial can be recorded through `record`, with the tutorial default as it was:
+  `Lesson.title_card`, `Lesson.pointer` and `Lesson.captions_drawn` turn off, each on its own, the title
+  card the video opens on (the poster is then its first frame), the pointer and the ripple a click makes
+  (the mouse is not moved until a step moves it), and the captions drawn into the picture
+  (`captions.vtt` still has every line, and the lesson's own recording may now choose a thumbnail
+  frame, as none holds a caption). The video is named by its title as a card with no kicker would be.
+- `Lesson.music`: Pageant's bed unless it says, `None` for none, the path of an audio file, or a
+  function of a length in seconds that returns the track (floats in an array of shape `(samples, 2)`
+  at 48 kHz), mixed under the voice at the bed's level (`mixdown.mix(music=...)`); and `Lesson.duck`,
+  how far the voice presses it down, as a multiple of a tutorial's (0 to 6; 1 is the depth it always
+  had, and its filter graph is the one it always was). A lesson with no narration is silent unless it
+  names music of its own.
+- A blended voice: `Lesson.voice` may be a mapping of Kokoro voices to weights, spoken in the weighted
+  mean of their styles. The voice cache keys a blend by its normalised shares, and a single voice by
+  its name, as it always was, so existing clips are still found.
+- `Lesson.page_clock`: the name of a function on the page (`"window.render"`) that the film calls with
+  the video's time before it paints each frame, so a page drawn from its time is filmed frame by
+  frame: frame `n` is the page at `n / 60`, the first at 0. The video starts inside the film's `before`
+  hook, ahead of the call that draws time 0, which `Film.roll` now documents: rolled from a step
+  that has waited for a frame instead, the frame being painted by then, whose hook has run, is the
+  first one kept, and it shows the page for a time before 0. Such a lesson is encoded from a list with one
+  entry for each frame (`film.concat(shots, by_frame=True)`), as ffmpeg 6 times the default list's
+  JPEGs in 1/25 of a second, which repeats one frame in twelve of a 60 fps video and skips another.
 - A lesson's YouTube cut: `pageant record LESSON --youtube` records the same lesson with no captions
   drawn into the picture, into `out/youtube/<folder>/` (`bundle.YOUTUBE_CUT`), for YouTube to show
   the `captions.vtt` written beside it, which a viewer can turn off or have translated. The lesson's
@@ -101,6 +124,10 @@ described in `VERSIONING.md`.
 
 ### Fixed
 
+- The install command in the README, and the one `pageant record` and `pageant rehearse` print when
+  the record extra is missing, named `pageant[record]` on PyPI, where there is no `pageant` yet, so it
+  failed. They install from GitHub, `pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"`,
+  until a release is published.
 - A frame from another site that asks for an agent cluster of its own (`Origin-Agent-Cluster: ?1`) is
   drawn by its page's renderer (`--disable-site-isolation-trials` in `film.FLAGS`). Every frame of
   Stripe's Checkout page asks, its card form's too, and with them in a renderer of their own Chromium

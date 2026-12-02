@@ -21,6 +21,10 @@
 (() => {
   if (window.__demo) return;
   const ui = {};
+  // A lesson that draws no pointer (Lesson.pointer) says so in a script of its own that runs before this
+  // one in every document, window.__demoOptions = { pointer: false }: then neither the pointer nor the
+  // ripple a click makes is drawn, whatever the calls below say of it.
+  const NO_POINTER = (window.__demoOptions || {}).pointer === false;
   // What is on screen: what each call below changes, and what is drawn from.
   const shown = { label: null, corner: "top-right", caption: null, card: null, pointer: true, at: null };
   let target = null, pad = 8, drawnHere = false, movedHere = false;
@@ -110,7 +114,7 @@
       ui.points.style.display = points.length ? "flex" : "none";
     },
     pointer() {
-      css(ui.cursor, { display: shown.pointer ? "" : "none", opacity: shown.card ? "0" : "1",
+      css(ui.cursor, { display: shown.pointer && !NO_POINTER ? "" : "none", opacity: shown.card ? "0" : "1",
         visibility: shown.at ? "visible" : "hidden" });
       if (shown.at) {
         ui.cursor.style.transform = "translate(" + (shown.at[0] - HOT[0]) + "px," + (shown.at[1] - HOT[1]) + "px)";
@@ -209,7 +213,7 @@
     if (ui.root) draw.pointer();
   }, true);
   window.addEventListener("mousedown", (e) => {
-    if (!ui.root) return;
+    if (!ui.root || NO_POINTER) return;
     css(ui.ripple, { left: e.clientX + "px", top: e.clientY + "px" });
     ui.ripple.animate([{ opacity: 0.95, transform: "scale(.35)" }, { opacity: 0, transform: "scale(1.5)" }],
       { duration: 520, easing: "ease-out" });

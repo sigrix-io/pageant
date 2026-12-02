@@ -36,7 +36,10 @@ if TYPE_CHECKING:
 EXAMPLE = Path(__file__).resolve().parent / "example"
 #: The pack ``pageant pack`` writes into the recordings' folder unless ``--zip`` names another.
 PACK = "lessons.zip"
-RECORD_EXTRA = 'pip install "pageant[record]"'
+#: How to install what recording takes. Pageant is not on PyPI yet, so this installs it from GitHub; the README
+#: gives the same command, which ``tests/test_cli.py`` holds so. Once a release is on PyPI it is
+#: ``pip install "pageant[record]"``.
+RECORD_EXTRA = 'pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"'
 
 T = TypeVar("T")
 

@@ -335,8 +335,17 @@ def test_record_says_what_recording_takes_that_is_not_here(
     assert cli.main(["record", str(lesson)]) == 1
     said = capsys.readouterr().err
     assert said.startswith("Recording takes what is not here:\n")
-    assert '- the record extra, which installs playwright: pip install "pageant[record]"\n' in said
+    assert f"- the record extra, which installs playwright: {cli.RECORD_EXTRA}\n" in said
     assert "- ffmpeg on the PATH, which encodes the video and mixes its sound\n" in said
+
+
+def test_the_install_command_the_cli_gives_is_the_one_the_readme_gives_and_one_that_finds_pageant() -> None:
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+
+    # Pageant is not on PyPI, so a command that names it alone finds nothing: it is installed from GitHub.
+    assert cli.RECORD_EXTRA == 'pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"'
+    assert f"\n{cli.RECORD_EXTRA}\n" in readme
+    assert 'pip install "pageant[record]"\n' not in readme
 
 
 def test_rehearse_says_it_takes_the_record_extra_and_not_ffmpeg(
@@ -349,7 +358,7 @@ def test_rehearse_says_it_takes_the_record_extra_and_not_ffmpeg(
 
     assert cli.main(["rehearse", str(lesson)]) == 1
     assert capsys.readouterr().err == (
-        'Rehearsing takes what is not here:\n- the record extra, which installs playwright: pip install "pageant[record]"\n'
+        f"Rehearsing takes what is not here:\n- the record extra, which installs playwright: {cli.RECORD_EXTRA}\n"
     )
 
 
