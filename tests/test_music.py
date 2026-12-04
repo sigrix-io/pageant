@@ -105,6 +105,39 @@ def test_the_same_length_always_gives_the_same_track_at_minus_one_dbfs() -> None
     assert abs(float(abs(first).max()) - 10 ** (-1 / 20)) < 1e-9
 
 
+def _envelope_before(n: int, attack: float, release: float) -> np.ndarray:
+    # ``music.envelope`` as it was until a bed could be shorter than its fades (#8759 in sigrix-io/sigrix).
+    shape = np.ones(n)
+    rise, fall = int(attack * music.RATE), int(release * music.RATE)
+    shape[:rise] = np.sin(np.linspace(0, np.pi / 2, rise)) ** 2
+    shape[n - fall :] *= np.cos(np.linspace(0, np.pi / 2, fall)) ** 2
+    return shape
+
+
+@pytest.mark.parametrize("seconds", [0.5, 1, 3, 3.5, 4])
+def test_a_bed_of_a_few_seconds_is_as_long_as_it_was_asked_for_and_starts_and_ends_silent(seconds: float) -> None:
+    # Its fade-out was four seconds, and a bed shorter than that stopped with a ValueError.
+    track = music.compose(seconds)
+
+    assert track.shape == (int(seconds * music.RATE), 2)
+    assert np.isfinite(track).all()
+    assert abs(float(abs(track).max()) - 10 ** (-1 / 20)) < 1e-9
+    assert abs(track[0]).max() == 0
+    assert abs(track[-1]).max() < 1e-3
+
+
+@pytest.mark.parametrize("seconds", [4, 10, 40])
+def test_a_bed_four_seconds_long_or_more_is_note_for_note_what_it_was(
+    seconds: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The only change for a short bed is in its fades: with the fades as they were, every length that worked
+    # then gives the same samples, compared here rather than against hashes, which differ by numpy build.
+    now = music.compose(seconds)
+    monkeypatch.setattr(music, "envelope", _envelope_before)
+
+    assert (music.compose(seconds) == now).all()
+
+
 def test_the_beds_wav_is_the_one_it_always_was(tmp_path: Path) -> None:
     # What ``music.write`` made before a lesson could name its own music: the bed, clipped and in 16 bits.
     # A lesson that names none is mixed under exactly this file, so the track a tutorial gets is unchanged.

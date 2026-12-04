@@ -135,8 +135,14 @@ def hz(note: float) -> float:
 
 
 def envelope(n: int, attack: float, release: float) -> np.ndarray:
+    """A gain of ``n`` samples that rises over ``attack`` seconds and falls over the last ``release``.
+
+    A fade longer than the sound is drawn over the whole of it, so a bed shorter than its fades still
+    starts and ends silent; one that fits is drawn as it always was.
+    """
+
     shape = np.ones(n)
-    rise, fall = int(attack * RATE), int(release * RATE)
+    rise, fall = min(n, int(attack * RATE)), min(n, int(release * RATE))
     shape[:rise] = np.sin(np.linspace(0, np.pi / 2, rise)) ** 2
     shape[n - fall :] *= np.cos(np.linspace(0, np.pi / 2, fall)) ** 2
     return shape
