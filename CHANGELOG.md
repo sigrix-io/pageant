@@ -124,6 +124,10 @@ described in `VERSIONING.md`.
 
 ### Fixed
 
+- The calm bed (`music.compose`) is as long as it is asked for under four seconds too, where its four-second
+  fade-out raised a `ValueError`, so a narrated video under three seconds (the bed is asked for a second
+  more) stopped in the mix after its film was made and its voice spoken. A fade longer than the bed is
+  drawn over the whole of it; every length that worked before gives the same samples.
 - The install command in the README, and the one `pageant record` and `pageant rehearse` print when
   the record extra is missing, named `pageant[record]` on PyPI, where there is no `pageant` yet, so it
   failed. They install from GitHub, `pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"`,

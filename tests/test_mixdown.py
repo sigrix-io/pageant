@@ -123,11 +123,11 @@ def _tone(seconds: float, hz: float = MUSIC_HZ) -> np.ndarray:
     return np.stack([tone, tone], axis=1)
 
 
-def _picture(path: Path) -> Path:
+def _picture(path: Path, seconds: float = SECONDS) -> Path:
     """A video for the sound to go under: a small black one, as long as the film."""
 
     mixdown.ffmpeg(
-        *("-f", "lavfi", "-i", f"color=c=black:s=64x36:r=30:d={SECONDS}"),
+        *("-f", "lavfi", "-i", f"color=c=black:s=64x36:r=30:d={seconds}"),
         *("-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)),
     )
     return path
@@ -146,16 +146,19 @@ def _floats(path: Path) -> np.ndarray:
     raise ValueError(f"{path} holds no samples")
 
 
-def _mixed(folder: Path, voiced: bool = True, **options: Any) -> tuple[Path, np.ndarray]:
-    """``mixdown.mix`` in ``folder`` of a voice speaking from 3 s to 7 s of a 10 s video, as ``options`` say;
-    the video it made, and the mix as it was before it was levelled."""
+def _mixed(
+    folder: Path, voiced: bool = True, seconds: float = SECONDS, voice_at: float = VOICE_AT, **options: Any
+) -> tuple[Path, np.ndarray]:
+    """``mixdown.mix`` in ``folder`` of a voice speaking from 3 s to 7 s of a 10 s video, as ``options`` say
+    (or from ``voice_at`` in a video of ``seconds``); the video it made, and the mix as it was before it was
+    levelled."""
 
     folder.mkdir(exist_ok=True)
     work = folder / "work"
     work.mkdir()
     out = folder / "out.mp4"
-    voice = [(VOICE_AT, _voice(folder / "voice.wav"))] if voiced else []
-    mixdown.mix(voice, [], SECONDS, _picture(folder / "picture.mp4"), out, work, **options)
+    voice = [(voice_at, _voice(folder / "voice.wav"))] if voiced else []
+    mixdown.mix(voice, [], seconds, _picture(folder / "picture.mp4", seconds), out, work, **options)
     return out, _floats(work / "mix.wav")
 
 
@@ -271,6 +274,18 @@ def test_music_shorter_than_the_film_plays_once_and_the_film_goes_on_without_it(
         check=True,
     )
     assert float(length.stdout) == pytest.approx(SECONDS, abs=0.1), "the film is as long as it was"
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("seconds", [0.5, 2, 3])
+def test_a_narrated_video_of_a_few_seconds_is_mixed_under_the_bed(tmp_path: Path, seconds: float) -> None:
+    # The bed is asked for the video's length and a second more, and raised under four seconds (#8759 in
+    # sigrix-io/sigrix), so a video under three stopped in the mix after its film was made and its voice spoken.
+    out, mix = _mixed(tmp_path, seconds=seconds, voice_at=0.1)
+
+    assert out.is_file()
+    assert len(mix) == pytest.approx((seconds + 1) * RATE, abs=RATE // 10)
+    assert np.abs(mix).max() > 0
 
 
 @needs_ffmpeg
