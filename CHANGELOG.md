@@ -28,9 +28,7 @@ described in `VERSIONING.md`.
   frame: frame `n` is the page at `n / 60`, the first at 0. The video starts inside the film's `before`
   hook, ahead of the call that draws time 0, which `Film.roll` now documents: rolled from a step
   that has waited for a frame instead, the frame being painted by then, whose hook has run, is the
-  first one kept, and it shows the page for a time before 0. Such a lesson is encoded from a list with one
-  entry for each frame (`film.concat(shots, by_frame=True)`), as ffmpeg 6 times the default list's
-  JPEGs in 1/25 of a second, which repeats one frame in twelve of a 60 fps video and skips another.
+  first one kept, and it shows the page for a time before 0.
 - A lesson's YouTube cut: `pageant record LESSON --youtube` records the same lesson with no captions
   drawn into the picture, into `out/youtube/<folder>/` (`bundle.YOUTUBE_CUT`), for YouTube to show
   the `captions.vtt` written beside it, which a viewer can turn off or have translated. The lesson's
@@ -124,6 +122,12 @@ described in `VERSIONING.md`.
 
 ### Fixed
 
+- Every video is its film's frames, in order, each held as long as the film held it. It was encoded from a
+  list that gave each kept JPEG its seconds, which ffmpeg 6 times in a JPEG's 1/25 s time base: on a page in
+  motion one frame in twelve came out repeated and another skipped, and most landed two or three frames late,
+  so slow pans and rotations juddered. The list now names a file once for each frame and is read at 60 fps
+  (`film.concat(shots)`, which no longer takes `by_frame`). Recording a lesson again changes the frames of
+  any video with a page in motion.
 - The calm bed (`music.compose`) is as long as it is asked for under four seconds too, where its four-second
   fade-out raised a `ValueError`, so a narrated video under three seconds (the bed is asked for a second
   more) stopped in the mix after its film was made and its voice spoken. A fade longer than the bed is

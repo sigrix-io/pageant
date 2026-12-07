@@ -10,7 +10,7 @@ a voice that runs on your computer over music made there, and writes a folder of
 
 | File | What it is |
 | --- | --- |
-| `video.mp4` | the video: 1080p, 60 fps, H.264 and AAC, with its chapters as markers desktop players show |
+| `video.mp4` | the video: 1080p, 60 fps, H.264 and AAC, with its chapters as markers desktop players show; each of its frames is the frame the film kept for it, in order (`pageant.film.concat`) |
 | `cover.jpg` | its poster, which is the title card (the video's first frame, for a film with none) |
 | `captions.vtt` | its captions: every line spoken, including those over a card |
 | `chapters.vtt` | its chapters, for a web page's video player |
@@ -274,10 +274,7 @@ LESSON = Lesson(
   page that never has it stops the recording, with that said), a page that does not have it later
   (another document) is left as it is until the film is on one that has, and a function that throws
   stops the recording with what it said, and at what time. A
-  step's `cut()` holds the page's time, as it holds the video's. A lesson with a page clock is also
-  encoded from a list with one entry for each frame (`pageant.film.concat(shots, by_frame=True)`)
-  rather than a list that gives each file its seconds, which ffmpeg 6 times in 1/25 of a second for
-  a JPEG, so that one frame in twelve of a 60 fps video comes out repeated and another skipped.
+  step's `cut()` holds the page's time, as it holds the video's.
 
 A script that drives `pageant.film.Film` itself starts it rolling inside the `before` hook, ahead of the
 call that draws time 0 (`film.roll()` documents it):

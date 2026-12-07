@@ -220,6 +220,35 @@ html, body { margin: 0; height: 100%; background: #808080; }
 """
 
 
+#: A page that runs on its own time, as a tutorial's does: it counts the frames it is drawn
+#: (``requestAnimationFrame``) and paints the count in ``SCRIPTED``'s eight cells, so nearly every frame the
+#: film keeps is a shot of its own and each says which it is.
+COUNTING = """<!doctype html>
+<html><head><meta charset="utf-8"><title>Counting its frames</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; }
+#cells { display: flex; height: 100%; }
+#cells div { flex: 1; background: #000; }
+</style></head>
+<body>
+  <div id="cells"></div>
+  <script>
+    const cells = document.getElementById("cells");
+    for (let bit = 0; bit < 8; bit++) cells.append(document.createElement("div"));
+    let frame = 0;
+    const draw = () => {
+      [...cells.children].forEach((cell, bit) => {
+        cell.style.background = (frame >> (7 - bit)) & 1 ? "#fff" : "#000";
+      });
+      frame = (frame + 1) % 256;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  </script>
+</body></html>
+"""
+
+
 def _transitioning(name: str, seconds: float, body: str) -> str:
     """A page that changes to the next with a view transition lasting ``seconds``, as an app's can."""
 
@@ -238,6 +267,7 @@ PAGES = {
     "/shifting": SHIFTING,
     "/hanging": HANGING,
     "/scripted": SCRIPTED,
+    "/counting": COUNTING,
     **{
         f"/fade-{seconds}": _transitioning("Before", seconds, f'<a id="go" href="/faded-{seconds}">Next</a>')
         for seconds in (1.4, 4)
@@ -2012,18 +2042,10 @@ def _work_of(out: Path) -> Path:
     return work
 
 
-def test_the_list_a_tutorial_is_encoded_from_is_the_one_it_always_was(tmp_path: Path) -> None:
+def test_the_list_a_video_is_encoded_from_names_a_file_once_for_each_frame_it_is_held(tmp_path: Path) -> None:
     a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
 
-    listed = film.concat([film.Shot(a), film.Shot(b, 3)])
-
-    assert listed == f"file '{a}'\nduration 0.016667\nfile '{b}'\nduration 0.050000\nfile '{b}'\n"
-
-
-def test_the_list_of_a_film_encoded_by_frame_names_a_file_once_for_each_frame_it_is_held(tmp_path: Path) -> None:
-    a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
-
-    listed = film.concat([film.Shot(a), film.Shot(b, 3), film.Shot(a, 2)], by_frame=True)
+    listed = film.concat([film.Shot(a), film.Shot(b, 3), film.Shot(a, 2)])
 
     assert listed == f"file '{a}'\n" + f"file '{b}'\n" * 3 + f"file '{a}'\n" * 2, "no time, and no frame more"
 
@@ -2071,6 +2093,46 @@ def test_a_film_drawn_by_its_pages_clock_has_the_page_at_n_over_60_in_its_frame_
     assert (folder / report.MARKDOWN).read_text(encoding="utf-8").startswith("# A page on a clock\n")
 
 
+def _listed_frames(frames_txt: Path) -> list[Path]:
+    """The file of each frame of the video, as the list it was encoded from holds them, in either form the
+    list has had: one line a frame, or a file and its seconds (the last file named again, with no seconds)."""
+
+    files: list[Path] = []
+    for line in frames_txt.read_text(encoding="utf-8").splitlines():
+        if line.startswith("file "):
+            files.append(Path(line[len("file '") : -1]))
+        elif line.startswith("duration "):
+            files[-1:] = files[-1:] * round(float(line.split()[1]) * film.FPS)
+    if "duration " in frames_txt.read_text(encoding="utf-8"):
+        files.pop()
+    return files
+
+
+@needs_ffmpeg
+def test_a_tutorials_video_is_the_frames_its_film_kept_in_order(tmp_path: Path, chromium: str | None) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(1500)
+
+    staged = _lesson(
+        run=run,
+        app=_Site("counting"),
+        title_card=False,
+        pointer=False,
+        captions_drawn=False,
+        music=None,
+    )
+    assert staged.page_clock is None, "a tutorial: the page runs on its own time"
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium, keep_work=True))
+
+    kept = _listed_frames(_work_of(tmp_path) / "frames.txt")
+    assert len(kept) == made["frames"] > 60
+    shown = {file: _frame_codes(file)[0] for file in set(kept)}
+    assert len(set(shown.values())) > 60, "a page in motion: most frames are a shot of their own"
+    # Each frame of the video is the frame the film kept for it: none repeated, none skipped, none late.
+    assert _frame_codes(Path(made["video"])) == [shown[file] for file in kept]
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize(("title_card", "dark"), [(True, True), (False, False)], ids=["a tutorial's", "a film's"])
 def test_a_recording_opens_on_its_title_card_and_has_it_for_its_poster_unless_the_lesson_says(
@@ -2084,7 +2146,7 @@ def test_a_recording_opens_on_its_title_card_and_has_it_for_its_poster_unless_th
     )
 
     video, folder = Path(made["video"]), Path(made["bundle"])
-    assert "\nduration " in (_work_of(tmp_path) / "frames.txt").read_text(), "encoded as it always was"
+    assert "duration " not in (_work_of(tmp_path) / "frames.txt").read_text(), "encoded a file for each frame"
     # The title card is dark; the page it covers is white.
     assert (_brightness(folder / bundle.COVER) < 100) is dark
     assert (_brightness(video) < 100) is dark, "the poster is the first frame of the video"
