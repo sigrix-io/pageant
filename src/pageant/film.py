@@ -447,28 +447,19 @@ class Film:
         return self.shots[-1].file if self.shots else None
 
 
-def concat(shots: list[Shot], *, by_frame: bool = False) -> str:
-    """The shots as ffmpeg's concat demuxer reads them: each file, held for its frames.
+def concat(shots: list[Shot]) -> str:
+    """The shots as ffmpeg's concat demuxer reads them: each file listed once for each frame it is held.
 
-    A file is held for the seconds the list gives it (``duration``), and ffmpeg keeps each file's time in the
-    time base of its own demuxer, which for a JPEG is 1/25 of a second: of the frames at 1/60 of a second,
-    some land on the same tick, and the encode that follows repeats one in twelve and skips another.
-
-    ``by_frame`` is the list for a video whose every frame has to be the frame the film painted (a page
-    drawn by its time, ``Lesson.page_clock``): each file is listed once for each frame it is held, with no
-    time at all, and the encode reads the list at ``FPS`` frames a second (``-r`` before ``-i``), so frame
-    ``n`` of the video is the ``n``th file listed and the video has no frame more.
+    The list gives no time at all, and the encode reads it at ``FPS`` frames a second (``-r`` before ``-i``),
+    so frame ``n`` of the video is the ``n``th file listed and the video has no frame more. A list that gave
+    each file its seconds (``duration``) was timed by ffmpeg 6 in the 1/25 s time base of a JPEG's demuxer,
+    and of frames 1/60 s apart some landed on one tick: the encode repeated one frame in twelve, skipped
+    another, and on a page in motion showed most frames two or three late.
     """
 
     lines = []
     for shot in shots:
-        if by_frame:
-            lines += [f"file '{shot.file.as_posix()}'"] * shot.frames
-        else:
-            lines += [f"file '{shot.file.as_posix()}'", f"duration {shot.frames / FPS:.6f}"]
-    if shots and not by_frame:
-        # The demuxer takes the last file's duration only from a file after it.
-        lines.append(f"file '{shots[-1].file.as_posix()}'")
+        lines += [f"file '{shot.file.as_posix()}'"] * shot.frames
     return "\n".join(lines) + "\n"
 
 

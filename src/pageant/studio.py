@@ -210,8 +210,7 @@ class Lesson:
     #: calls before each frame of the video with its time in seconds: frame ``n`` is drawn by ``render(n / 60)``,
     #: so a page that is a function of its time is filmed frame by frame, whatever the machine takes to
     #: paint it. It may be ``async``, though the page's own timers do not run while it is called. ``None``
-    #: leaves the page to run on the film's time, as a product's does. A video drawn so is encoded one file
-    #: for each frame (``film.concat``), so that frame ``n`` of the file is that frame.
+    #: leaves the page to run on the film's time, as a product's does.
     page_clock: str | None = None
 
     def __post_init__(self) -> None:
@@ -1199,16 +1198,15 @@ async def record(
     # The film's clock is the video's: each kept frame is 1/FPS of a second, and the studio's times
     # are counted from the first of them.
     seconds = sum(shot.frames for shot in shots) / FPS
-    # A page drawn by its time has every frame of the video be the frame it was drawn for, which the list
-    # a tutorial's frames are encoded from does not keep (``film.concat``).
-    by_frame = lesson.page_clock is not None
-    (work / "frames.txt").write_text(concat(shots, by_frame=by_frame), encoding="utf-8")
+    # Every frame of the video is the frame the film kept for it: the list names a file for each frame and
+    # is read at FPS (``film.concat``).
+    (work / "frames.txt").write_text(concat(shots), encoding="utf-8")
     mp4 = folder / bundle.VIDEO
     sound = _has_sound(lesson)
     picture = work / "picture.mp4" if sound else mp4
     width, height = lesson.screen.frame
     mixdown.ffmpeg(
-        *(("-r", str(FPS)) if by_frame else ()),
+        *("-r", str(FPS)),
         *("-f", "concat", "-safe", "0", "-i", str(work / "frames.txt")),
         # A zoomed frame is taken a few pixels larger than the frame (``film.SPARE``): its top-left is the frame.
         *("-vf", f"crop={width}:{height}:0:0", "-fps_mode", "cfr", "-r", str(FPS)),
