@@ -13,6 +13,15 @@ described in `VERSIONING.md`.
   each section. The same for the same length, groove and seed; peaks at -1 dBFS; its `Groove` gives
   its tempo and first beat. Three grooves (`bright`, `drive`, `lift`) are candidates, to be chosen by
   ear; `python -m pageant.music 20 bed.wav bright` writes one. The calm bed is unchanged.
+- Uploading to YouTube: `pageant auth youtube` signs in once and prints the settings to keep;
+  `pageant publish youtube` uploads each recorded lesson of a pages file's path, then its Shorts, or one
+  lesson's folder, each once, private, as a resumable upload with its `youtube.txt`, its thumbnail, its
+  `captions.vtt` as English subtitles and, for a lesson of the path, its place in the playlist named;
+  `youtube-ledger.jsonl` beside the lessons records each, so a second run uploads nothing and an
+  upload whose fate is unknown waits for `pageant resolve youtube`. A refused request is retried and a
+  cut-off upload resumes; a spent quota stops the run. `pageant.publish.publish` is the same upload as
+  a library call, over a ledger the caller supplies. Standard library only.
+
 - `Lesson.pictures`: pictures a card or the thumbnail may show beside its words, by name (an SVG, PNG,
   JPEG or WebP file each), such as a mascot in a pose for each card. A card names one as `"picture"`
   (the title card, `s.card` and `s.tell`), drawn to the left of its words on the landscape screen and

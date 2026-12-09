@@ -5,6 +5,9 @@
     pageant record notebook/lesson.py        # the lesson the file names as LESSON, into notebook/out/
     pageant pack notebook/pages.py           # the path the file names as PATH, as notebook/out/lessons.zip
     pageant youtube-text notebook/pages.py   # each lesson's youtube.txt, from PATH and PRODUCT (and SHORTS)
+    pageant auth youtube                     # sign in to YouTube once, and print the settings to keep
+    pageant publish youtube notebook/pages.py --playlist "Notebook basics"   # upload each lesson, once
+    pageant resolve youtube <slug> --video <id>   # record what became of an upload whose fate is unknown
 
 A lesson file and a pages file are Python, loaded as running them would load them: their own
 folder first on the import path, so a lesson imports the pages beside it. The recordings go into
@@ -165,6 +168,84 @@ def _youtube_text(args: argparse.Namespace) -> int:
     return 0
 
 
+def _auth(args: argparse.Namespace) -> int:
+    import getpass
+    import webbrowser
+
+    from pageant import publish
+
+    client_id = os.environ.get(publish.CLIENT_ID, "").strip() or input("The OAuth client's id: ").strip()
+    secret = os.environ.get(publish.CLIENT_SECRET, "").strip() or getpass.getpass("The OAuth client's secret: ").strip()
+    if not client_id or not secret:
+        raise Refused("Signing in takes the OAuth client's id and secret, from the Google Cloud project's credentials.")
+    try:
+        credentials = publish.sign_in(
+            client_id,
+            secret,
+            transport=publish.urllib_transport,
+            port=args.port,
+            open_browser=webbrowser.open,
+            say=lambda line: sys.stderr.write(line + "\n"),
+        )
+    except publish.Refused as refused:
+        raise Refused(str(refused)) from None
+    sys.stderr.write("Signed in. Keep these settings where the publishing runs; the token is a password:\n")
+    sys.stdout.write(publish.settings(credentials))
+    return 0
+
+
+def _publish(args: argparse.Namespace) -> int:
+    from pageant import publish
+
+    target: Path = args.target
+    try:
+        if target.is_dir():
+            videos = [publish.video_in(target)]
+            ledger_dir = target.parent
+        else:
+            module = load(target)
+            path = _named(module, target, "PATH", bundle.LearningPath)
+            shorts = getattr(module, "SHORTS", ())
+            if not isinstance(shorts, tuple) or not all(isinstance(short, youtube.Short) for short in shorts):
+                raise Refused(f"{target}: SHORTS is a tuple of pageant.youtube.Short")
+            ledger_dir = _out(args, target)
+            videos = publish.videos_of(ledger_dir, path, shorts)
+        credentials = publish.Credentials.from_env(os.environ)
+    except (FileNotFoundError, ValueError, publish.Refused) as refused:
+        raise Refused(str(refused)) from None
+    ledger = publish.JsonLinesLedger(args.ledger or ledger_dir / publish.LEDGER)
+    try:
+        outcomes = publish.publish(
+            videos,
+            credentials=credentials,
+            ledger=ledger,
+            playlist=args.playlist,
+            transport=publish.urllib_transport,
+            say=lambda line: sys.stdout.write(line + "\n"),
+        )
+    except (publish.QuotaSpent, publish.FateUnknown, publish.Refused, FileNotFoundError) as stopped:
+        raise Refused(f"Stopped: {stopped}") from None
+    return 1 if any(outcome.did == "failed" for outcome in outcomes) else 0
+
+
+def _resolve(args: argparse.Namespace) -> int:
+    from pageant import publish
+
+    if bool(args.video) == bool(args.not_uploaded):
+        raise Refused("Say what you found: --video <id> for the video in YouTube Studio, or --not-uploaded")
+    out: Path = args.out or Path("out")
+    ledger = publish.JsonLinesLedger(args.ledger or out / publish.LEDGER)
+    try:
+        entry = publish.resolve(ledger, args.slug, video_id=args.video or "")
+    except publish.Refused as refused:
+        raise Refused(str(refused)) from None
+    if entry.state == "uploaded":
+        sys.stdout.write(f"{args.slug}: recorded as {entry.url}; the next publish sets what it still lacks.\n")
+    else:
+        sys.stdout.write(f"{args.slug}: recorded as not uploaded; the next publish uploads it.\n")
+    return 0
+
+
 def _example(args: argparse.Namespace) -> int:
     folder: Path = args.folder
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
@@ -243,6 +324,30 @@ def _parser() -> argparse.ArgumentParser:
         help="a lesson's tracked link, for its description in place of its page's address (once per lesson)",
     )
     text.set_defaults(run=_youtube_text)
+
+    auth = commands.add_parser("auth", help="sign in to a platform once, and print the settings to keep")
+    auth.add_argument("platform", choices=["youtube"], help="where to sign in")
+    auth.add_argument("--port", type=int, default=0, help="the loopback port the sign-in comes back to (default: any)")
+    auth.set_defaults(run=_auth)
+
+    publish_ = commands.add_parser(
+        "publish", help="upload each recorded lesson of a pages file's path, or one lesson's folder, once"
+    )
+    publish_.add_argument("platform", choices=["youtube"], help="where to upload")
+    publish_.add_argument("target", type=Path, help="the pages file, or one recorded lesson's folder")
+    publish_.add_argument("--playlist", default="", help="the playlist the path's lessons go into, in its order")
+    publish_.add_argument("--out", type=Path, help=out)
+    publish_.add_argument("--ledger", type=Path, help="the ledger of what was uploaded (default: in --out)")
+    publish_.set_defaults(run=_publish)
+
+    resolve = commands.add_parser("resolve", help="record what became of an upload whose fate is unknown")
+    resolve.add_argument("platform", choices=["youtube"], help="where it was uploaded")
+    resolve.add_argument("slug", help="the lesson's slug, as the ledger names it")
+    resolve.add_argument("--video", help="the video's id, as YouTube Studio shows it")
+    resolve.add_argument("--not-uploaded", action="store_true", help="no video was found, so upload it again")
+    resolve.add_argument("--out", type=Path, help="where the lessons are recorded (default: out/)")
+    resolve.add_argument("--ledger", type=Path, help="the ledger of what was uploaded (default: in --out)")
+    resolve.set_defaults(run=_resolve)
 
     example = commands.add_parser("example", help="write the example lesson into a new folder, to record and change")
     example.add_argument("folder", type=Path, help="the folder to write it into")
