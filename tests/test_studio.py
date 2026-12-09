@@ -2500,7 +2500,8 @@ class _Tone:
 def test_a_voice_a_lesson_brings_speaks_it_in_its_language_with_kokoro_never_loaded(
     tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    # The voice's cache only: XDG_CACHE_HOME is where Playwright finds its browser on Linux.
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache" / "pageant")
 
     def never(self: narrate.Voice) -> Any:
         raise AssertionError("Kokoro was loaded")
