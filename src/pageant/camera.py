@@ -43,6 +43,12 @@ class Screen:
         return round(self.width * self.scale), round(self.height * self.scale)
 
     @property
+    def landscape(self) -> bool:
+        """Whether the page is laid out as on the computer's screen, ``LANDSCAPE``, whatever it is painted at."""
+
+        return (self.width, self.height) == (WIDTH, HEIGHT)
+
+    @property
     def upright(self) -> bool:
         """Whether the screen is taller than it is wide, as a phone is held: a vertical video's."""
 
@@ -56,6 +62,10 @@ LANDSCAPE = Screen(1280, 720, 1.5, 125)
 #: video YouTube Shorts and the like play. Its captions sit above the foot of the screen that those
 #: players cover with their own titles (``overlay.js``).
 PHONE = Screen(360, 640, 3.0, 250)
+#: The YouTube cut's screen (``record(youtube=True)``): the landscape screen, laid out the same, painted
+#: at 2 for frames of 2560x1440. YouTube serves an upload of 1440p or more in VP9 or AV1, which keep
+#: small text, and a 1080p one from a small channel in H.264 at a low bitrate.
+YOUTUBE = Screen(1280, 720, 2.0, 125)
 #: The landscape screen, in CSS pixels: the screen the camera moves on.
 WIDTH, HEIGHT = LANDSCAPE.width, LANDSCAPE.height
 #: How much of the room above the captions a framed element fills, at most.
@@ -215,6 +225,7 @@ __all__ = [
     "FILL",
     "HEIGHT",
     "LANDSCAPE",
+    "YOUTUBE",
     "LEAST_ZOOM",
     "MOST_BOW",
     "MOVE_SECONDS",

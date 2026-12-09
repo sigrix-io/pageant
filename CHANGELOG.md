@@ -210,6 +210,11 @@ described in `VERSIONING.md`.
 
 ### Changed
 
+- The YouTube cut (`pageant record --youtube`) is 2560×1440: the same 1280×720 page, painted at 2
+  (`camera.YOUTUBE`), as YouTube serves 1440p in VP9 or AV1 and a small channel's 1080p in H.264. The
+  lesson's own recording stays 1920×1080. A film's frame size is its screen's (`Film.screen`,
+  `film.crop`), so a zoomed frame is whole at any scale; the thumbnail is kept in the best JPEG
+  quality under YouTube's 2 MB.
 - The music bed goes in sections of eight bars, 24 seconds each (`music.plan`). The bed's own
   progression (Dmaj9, Bm7, Gmaj7, A(add9)) opens it and comes back between three others in the
   key. The arpeggio takes a new figure each section, from four rhythms and four orders through

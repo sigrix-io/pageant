@@ -44,7 +44,7 @@ import tempfile
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from re import Pattern
@@ -63,6 +63,8 @@ from pageant.music import Score
 HERE = Path(__file__).resolve().parent
 #: The frame a lesson chose for its thumbnail (``Studio.thumbnail``), in the work folder.
 THUMBNAIL_SHOT = "thumbnail-shot.jpg"
+#: The largest thumbnail YouTube takes, in bytes: 2 MB.
+THUMBNAIL_BYTES = 2 * 1024 * 1024
 #: A voice starts a moment after its caption fades in, and the next line waits a breath after it.
 VOICE_LEAD = 0.25
 VOICE_GAP = 0.45
@@ -231,7 +233,7 @@ class Lesson:
     page_clock: str | None = None
 
     def __post_init__(self) -> None:
-        if self.screen != LANDSCAPE:
+        if not self.screen.landscape:
             if self.zoom > 1:
                 raise ValueError(
                     "The camera zooms on the landscape screen only: a lesson on another screen keeps zoom at 1, "
@@ -812,7 +814,7 @@ class Studio:
         or the page has to scroll to the next: on the landscape screen, the only one it zooms on.
         """
 
-        if zoom is not None and zoom > 1 and self.lesson.screen != LANDSCAPE:
+        if zoom is not None and zoom > 1 and not self.lesson.screen.landscape:
             raise ValueError("The camera zooms on the landscape screen only: spot() takes no zoom on this one.")
         if locator is None:
             await self._on_page("() => window.__demo.spot(null)")
@@ -1070,7 +1072,7 @@ async def _staged(
     try:
         async with async_playwright() as playwright:
             # The scale is the browser's own, not an emulated one: only then are frames painted at
-            # device pixels (1920x1080) rather than CSS pixels (1280x720).
+            # device pixels (1920x1080, or 2560x1440 for the YouTube cut) rather than CSS pixels (1280x720).
             browser = await playwright.chromium.launch(
                 executable_path=chromium, args=[*FLAGS, f"--force-device-scale-factor={screen.scale:g}"]
             )
@@ -1083,7 +1085,7 @@ async def _staged(
             page = await context.new_page()
             page.set_default_timeout(WAIT_SECONDS * 1000)
             # The film paints from before the first page loads: a page loads only as frames are painted.
-            film = Film(await context.new_cdp_session(page), frames)
+            film = Film(await context.new_cdp_session(page), frames, screen=screen)
             await _set_screen(film, screen)
             # A caption is drawn into the picture unless the YouTube cut leaves it out, or the lesson does.
             studio = Studio(
@@ -1240,7 +1242,17 @@ async def _thumbnail(studio: Studio, folder: Path) -> None:
         raise RuntimeError("Chromium painted no picture of the thumbnail.")
     drawn = studio.work / "thumbnail.png"
     drawn.write_bytes(picture)
-    mixdown.ffmpeg("-i", str(drawn), "-q:v", "2", str(folder / bundle.THUMBNAIL))
+    keep_thumbnail(drawn, folder / bundle.THUMBNAIL)
+
+
+def keep_thumbnail(drawn: Path, out: Path, most: int = THUMBNAIL_BYTES) -> None:
+    """``drawn`` as the JPEG ``out``, at the best quality that keeps it within YouTube's ``most`` bytes."""
+
+    for quality in range(2, 32):
+        mixdown.ffmpeg("-i", str(drawn), "-q:v", str(quality), str(out))
+        if out.stat().st_size <= most:
+            return
+    raise RuntimeError(f"The thumbnail is over {most:,} bytes at every quality: {out}.")
 
 
 async def record(
@@ -1250,8 +1262,10 @@ async def record(
 
     ``youtube`` records its YouTube cut instead, into ``out/youtube/<folder>/``
     (``bundle.YOUTUBE_CUT``): the same lesson with no caption drawn into the picture, since YouTube
-    shows the ``captions.vtt`` written beside it, which a viewer can turn off or have translated. The
-    lesson's own recording, whose captions are part of the picture, is what a learning site plays.
+    shows the ``captions.vtt`` written beside it, which a viewer can turn off or have translated; and
+    at 2560x1440 (``camera.YOUTUBE``), the same page laid out the same but painted at 2, as YouTube
+    serves 1440p in a codec that keeps small text. The lesson's own recording, whose captions are part
+    of the picture, is what a learning site plays, at 1920x1080.
     A lesson on a phone's screen has no YouTube cut: a vertical video is watched with its captions
     in the picture.
 
@@ -1267,6 +1281,8 @@ async def record(
         )
     if isinstance(lesson.music, str | os.PathLike) and not Path(lesson.music).is_file():
         raise FileNotFoundError(f"There is no file for the lesson's music at {lesson.music}.")
+    if youtube:
+        lesson = replace(lesson, screen=camera.YOUTUBE)
     folder = out / bundle.YOUTUBE_CUT / lesson.slug if youtube else out / lesson.slug
     folder.mkdir(parents=True, exist_ok=True)
     # A thumbnail an earlier take left there is not this one's.

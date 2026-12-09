@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import math
 import os
 import re
@@ -1506,7 +1507,10 @@ def test_the_camera_frames_a_spotlight_and_comes_back_when_it_lifts_or_the_point
     assert seen["after the pointer left"] is None, "out to the whole screen before going to the cart"
 
 
-def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(tmp_path: Path, chromium: str | None) -> None:
+@pytest.mark.parametrize("screen", [camera.LANDSCAPE, camera.YOUTUBE], ids=["1080p", "the YouTube cut's 1440p"])
+def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(
+    tmp_path: Path, chromium: str | None, screen: camera.Screen
+) -> None:
     async def run(s: Studio) -> None:
         home = s.page.url
         await s.card(None)
@@ -1517,13 +1521,14 @@ def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(tmp_path:
         await s.spot(s.page.locator("#cart"), zoom=2.0)
         await s.film.seconds(camera.MOVE_SECONDS + 0.3)
 
-    shots = _filmed(tmp_path, run, chromium, zoom=2.0)
+    shots = _filmed(tmp_path, run, chromium, zoom=2.0, screen=screen)
 
     assert max(shot.frames for shot in shots) >= 30, "a still screen is one file, held"
     sizes = {_jpeg_size(shot.file.read_bytes()) for shot in shots}
-    # Whole frames exactly 1920x1080; zoomed ones a few pixels over, which the encoder crops off.
-    assert (1920, 1080) in sizes
-    assert all(1920 <= w <= 1920 + film.SPARE + 1 and 1080 <= h <= 1080 + film.SPARE + 1 for w, h in sizes), sizes
+    # Whole frames exactly the screen's; zoomed ones a few pixels over, which the encoder crops off.
+    width, height = screen.frame
+    assert (width, height) in sizes
+    assert all(width <= w <= width + film.SPARE + 1 and height <= h <= height + film.SPARE + 1 for w, h in sizes), sizes
     assert len(sizes) > 1, "some frames zoomed"
     assert sum(shot.frames for shot in shots) >= 40 + camera.frames_for(camera.MOVE_SECONDS, studio.FPS)
 
@@ -2434,3 +2439,66 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
     )
     assert mixes == [{"music": _score, "duck": 0.5}], "the mix is given the music and the duck the lesson names"
     assert (made["spoken"], _has_audio(Path(made["video"]))) == (1, True)
+
+
+def _video_size(video: Path) -> tuple[int, int, str]:
+    """``video``'s frame size and frame rate, as ffmpeg reads them."""
+
+    done = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-hide_banner", "-i", str(video)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found = re.search(r"Video: .*?, (\d+)x(\d+)[ ,].*?, (\d+(?:\.\d+)?) fps", done.stderr)
+    assert found, done.stderr
+    return int(found[1]), int(found[2]), found[3]
+
+
+@needs_ffmpeg
+def test_the_youtube_cut_is_1440p_and_the_lessons_own_recording_1080p(tmp_path: Path, chromium: str | None) -> None:
+    async def run(s: Studio) -> None:
+        await s.card(None)
+        await s.page.goto(s.page.url + "bar")
+        await s.arrive("**/bar")
+        await s.spot(s.page.locator("#cart"), zoom=2.0)
+        await s.film.seconds(camera.MOVE_SECONDS + 0.2)
+
+    staged = _lesson(run=run, zoom=2.0, music=None)
+
+    own = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+    cut = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium, youtube=True))
+
+    assert _video_size(Path(own["video"])) == (1920, 1080, "60")
+    assert _video_size(Path(cut["video"])) == (2560, 1440, "60")
+    assert Path(cut["video"]).parent.parent.name == "youtube"
+    quality = json.loads((Path(cut["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["size"] == "2560x1440"
+
+
+def test_a_screen_painted_at_another_scale_is_still_the_landscape_screen() -> None:
+    assert camera.YOUTUBE.landscape and camera.LANDSCAPE.landscape and not camera.PHONE.landscape
+    assert camera.YOUTUBE.frame == (2560, 1440)
+    assert film.crop(camera.YOUTUBE) == "crop=2560:1440:0:0" and film.crop(camera.LANDSCAPE) == film.CROP
+    # A lesson filmed on it may zoom, and have a thumbnail, as one on the landscape screen may.
+    _lesson(screen=camera.YOUTUBE, zoom=2.0, thumbnail={"title": "A *film*"})
+
+
+@needs_ffmpeg
+def test_a_thumbnail_is_kept_in_the_best_quality_within_youtubes_limit(tmp_path: Path) -> None:
+    drawn = tmp_path / "thumbnail.png"
+    noise = np.random.default_rng(1).integers(0, 255, (360, 640, 3), dtype=np.uint8)
+    subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-i", "-", str(drawn)],  # noqa: S607
+        input=noise.tobytes(),
+        check=True,
+    )
+    out = tmp_path / "thumbnail.jpg"
+
+    studio.keep_thumbnail(drawn, out, most=10**9)
+    best = out.stat().st_size
+    studio.keep_thumbnail(drawn, out, most=best // 2)
+
+    assert out.stat().st_size <= best // 2 < best, "a lesser quality, as far as the limit takes it"
+    with pytest.raises(RuntimeError, match="over 1,000 bytes at every quality"):
+        studio.keep_thumbnail(drawn, out, most=1000)

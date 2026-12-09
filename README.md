@@ -429,14 +429,17 @@ pageant record notebook/lesson.py --youtube
 
 records the lesson's YouTube cut into `out/youtube/<folder>/`: the same lesson with no captions
 drawn into the picture, since YouTube shows `captions.vtt` itself, under the viewer's control and in
-the languages it translates to. The lesson's own recording, whose captions are part of the picture,
-is the one a learning site plays and a pack carries.
+the languages it translates to. The cut is 2560×1440: the page is laid out for the same 1280×720
+screen, so nothing a step points at moves, and painted at 2 rather than 1.5. YouTube is widely
+reported to serve a 1080p upload from a small channel in H.264 at a low bitrate, and 1440p in VP9 or
+AV1, which keep small text sharp. The lesson's own recording, whose captions are part of the
+picture, stays 1920×1080: it is the one a learning site plays and a pack carries.
 
 The cut also makes the video's thumbnail, `thumbnail.jpg`, where the lesson says what it reads
 (`Lesson(thumbnail={"title": "Find *a note* fast"})`, a starred part in the accent colour, with an
 optional `kicker` and `brand`) and chooses its picture: `await s.thumbnail()` keeps the frame on
 screen at that step, zoomed where the camera has moved in. It is composed in Inter beside the
-product's mark, at 1920×1080 and under YouTube's 2 MB. A `picture` in its words, one of the lesson's
+product's mark, at the cut's 2560×1440, in the best JPEG quality that keeps it under YouTube's 2 MB. A `picture` in its words, one of the lesson's
 `pictures`, stands in front of the frame's lower corner.
 
 ```bash
