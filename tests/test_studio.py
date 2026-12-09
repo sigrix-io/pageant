@@ -77,6 +77,8 @@ READ = """() => {
   if (!root) return null;
   const [, , screen, pointer] = root.children;
   const [caption, label, card] = screen.children;
+  // The card is its picture and its column of words: the mark, the kicker, the title, the sub, the points.
+  const [, words] = card.children;
   const seen = (el) => {
     const style = getComputedStyle(el);
     return style.opacity === "1" && style.visibility !== "hidden" && style.display !== "none";
@@ -84,7 +86,7 @@ READ = """() => {
   return {
     label: seen(label) ? label.textContent : null,
     caption: seen(caption) ? caption.textContent : null,
-    card: seen(card) ? card.children[2].textContent : null,
+    card: seen(card) ? words.children[2].textContent : null,
     pointer: seen(pointer) ? pointer.style.transform : null,
     fading: document.getAnimations().filter((a) => a.effect && root.contains(a.effect.target)).length,
   };
@@ -93,6 +95,34 @@ READ = """() => {
 STILL = f"() => ({READ})().fading === 0"
 #: Waits until the page has kept what its first frame showed, which can be after its load event.
 PAINTED = "() => window.firstFrame !== undefined"
+#: A card's picture as the page drew it (``Lesson.pictures``): its address, whether it shows and is ready
+#: to paint, and its box beside the box of the card's words.
+CARD_PICTURE = """() => {
+  const root = [...document.documentElement.children].find((el) => el.style.zIndex === "2147483000");
+  const [figure, words] = root.children[2].children[2].children;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  };
+  return {
+    src: figure.getAttribute("src"),
+    shown: getComputedStyle(figure).display !== "none",
+    ready: figure.complete && figure.naturalWidth > 0,
+    figure: box(figure),
+    words: box(words),
+  };
+}"""
+#: A picture a lesson holds: a figure in the brand's blue, 100 by 120.
+FIGURE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" width="100" height="120">'
+    '<rect x="10" y="10" width="80" height="100" rx="20" fill="#3d4dff"/></svg>'
+)
+#: The thumbnail's picture of the lesson's own (``Lesson.pictures``), as its page drew it: how wide it
+#: decoded, and whether it shows.
+FIGURE = """() => {
+  const el = document.querySelector(".figure");
+  return el ? { width: el.naturalWidth, shown: getComputedStyle(el).display !== "none" } : null;
+}"""
 
 HOME = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Home</title>
@@ -281,6 +311,8 @@ PAGES = {
         for seconds in (1.4, 4)
     },
     "/b": _other("Page B"),
+    # A page whose CSP takes pictures from its own origin alone, so it draws no data: address.
+    "/strict": _other("A strict page"),
     # A frame from another site (localhost is not 127.0.0.1) that asks for an agent cluster of its own, on
     # screen, as a payment form is: Stripe's Checkout page draws its card form in a frame from
     # js.stripe.com, and every frame of Stripe's answers Origin-Agent-Cluster: ?1.
@@ -322,6 +354,8 @@ class _Pages(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         if path == "/own-cluster":
             self.send_header("Origin-Agent-Cluster", "?1")
+        if path == "/strict":
+            self.send_header("Content-Security-Policy", "img-src 'self'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -466,21 +500,24 @@ def test_the_youtube_cut_draws_no_caption_into_the_picture_and_logs_each_one(
 
 
 def _thumbnailed(
-    tmp_path: Path, chromium: str | None, *, captions_drawn: bool, lesson_draws: bool = True
+    tmp_path: Path, chromium: str | None, *, captions_drawn: bool, lesson_draws: bool = True, **lesson: Any
 ) -> dict[str, Any]:
     """A lesson that chooses its thumbnail's frame with a caption up, filmed as one cut or the other:
     ``captions_drawn`` is the cut's (``False`` for the YouTube cut), ``lesson_draws`` the lesson's own
-    (``Lesson.captions_drawn``)."""
+    (``Lesson.captions_drawn``), and its other fields as ``lesson`` says."""
 
     seen: dict[str, Any] = {}
     staged = Lesson(
-        page=PAGE,
-        title={"kicker": "Notebook · lesson 1", "title": "Your first note", "sub": ""},
-        narration={},
-        run=lambda s: asyncio.sleep(0),
-        app=_Site(),
-        thumbnail={"title": "Find *a note* fast", "brand": "Notebook"},
-        captions_drawn=lesson_draws,
+        **{
+            "page": PAGE,
+            "title": {"kicker": "Notebook · lesson 1", "title": "Your first note", "sub": ""},
+            "narration": {},
+            "run": lambda s: asyncio.sleep(0),
+            "app": _Site(),
+            "thumbnail": {"title": "Find *a note* fast", "brand": "Notebook"},
+            "captions_drawn": lesson_draws,
+            **lesson,
+        }
     )
     frames, work = tmp_path / "frames", tmp_path / "work"
     frames.mkdir()
@@ -505,6 +542,7 @@ def _thumbnailed(
                 seen["kicker"] = await s.page.locator(".kicker").text_content()
                 seen["brand"] = await s.page.locator(".brand").text_content()
                 seen["picture"] = await s.page.evaluate("() => document.querySelector('.shot').naturalWidth")
+                seen["figure"] = await s.page.evaluate(FIGURE)
                 seen["overlay"] = await s.page.evaluate(READ)
 
     asyncio.run(go())
@@ -525,6 +563,140 @@ def test_the_youtube_cut_composes_its_thumbnail_from_its_words_and_the_frame_it_
     made = (tmp_path / bundle.THUMBNAIL).read_bytes()
     assert _jpeg_size(made) == (1920, 1080)
     assert len(made) < 2_000_000, "YouTube takes a thumbnail of 2 MB at most"
+
+
+def _pictures(folder: Path) -> dict[str, Path]:
+    """The pictures a lesson holds, written into ``folder``: ``wave``, an SVG."""
+
+    wave = folder / "wave.svg"
+    wave.write_text(FIGURE_SVG, encoding="utf-8", newline="\n")
+    return {"wave": wave}
+
+
+def test_the_thumbnail_draws_the_lessons_picture_in_front_of_its_frame_when_its_words_name_one(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    for folder in ("named", "unnamed"):
+        (tmp_path / folder).mkdir()
+    named = _thumbnailed(
+        tmp_path / "named",
+        chromium,
+        captions_drawn=False,
+        pictures=_pictures(tmp_path),
+        thumbnail={"title": "Find *a note* fast", "picture": "wave"},
+    )
+    unnamed = _thumbnailed(tmp_path / "unnamed", chromium, captions_drawn=False, pictures=_pictures(tmp_path))
+
+    assert named["figure"] == {"width": 100, "shown": True}, "the picture, decoded at its own size"
+    assert unnamed["figure"] == {"width": 0, "shown": False}, "a thumbnail whose words name none draws none"
+    assert named["picture"] == unnamed["picture"] == 1920, "the frame is drawn either way"
+
+
+def test_a_thumbnail_whose_picture_cannot_be_drawn_is_not_made(tmp_path: Path, chromium: str | None) -> None:
+    broken = tmp_path / "wave.png"
+    broken.write_bytes(b"words, not a picture")
+    (tmp_path / "out").mkdir()
+
+    with pytest.raises(RuntimeError, match="thumbnail's picture 'wave' .* was not drawn"):
+        _thumbnailed(
+            tmp_path / "out",
+            chromium,
+            captions_drawn=False,
+            pictures={"wave": broken},
+            thumbnail={"title": "Find *a note* fast", "picture": "wave"},
+        )
+    assert not (tmp_path / "out" / bundle.THUMBNAIL).exists()
+
+
+def test_a_card_draws_its_picture_beside_its_words_and_one_without_is_the_card_it_always_was(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.card({"kicker": "Notebook", "title": "Your first note", "sub": "In a minute.", "picture": "wave"})
+        # Read at once: the picture is ready to paint before the card's step returns.
+        seen["with"] = await s.page.evaluate(CARD_PICTURE)
+        seen["screen"] = s._screen()["card"]
+        await s.card({"kicker": "Notebook", "title": "Your first note", "sub": "In a minute."})
+        seen["without"] = await s.page.evaluate(CARD_PICTURE)
+        await s.card(None)
+
+    _rehearse(tmp_path, run, chromium, pictures=_pictures(tmp_path))
+
+    pictured = seen["with"]
+    assert pictured["src"].startswith("data:image/svg+xml;base64,"), "handed to the page as a data: address"
+    assert pictured["src"] == seen["screen"]["picture"], "the address every next page is handed"
+    assert (pictured["shown"], pictured["ready"]) == (True, True)
+    assert pictured["figure"]["right"] < pictured["words"]["left"], "to the left of the words"
+    assert pictured["figure"]["bottom"] - pictured["figure"]["top"] == 340
+    plain = seen["without"]
+    assert (plain["src"], plain["shown"]) == (None, False)
+    assert (plain["words"]["left"], plain["words"]["right"]) == (0, 1280), "the words across the card, as before"
+
+
+def test_a_card_on_a_phones_screen_draws_its_picture_above_its_words(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        await s.card({"kicker": "Notebook", "title": "Your first note", "sub": "", "picture": "wave"})
+        seen["with"] = await s.page.evaluate(CARD_PICTURE)
+        await s.card(None)
+
+    _rehearse(tmp_path, run, chromium, pictures=_pictures(tmp_path), screen=camera.PHONE, app=_Site("phone"))
+
+    pictured = seen["with"]
+    assert (pictured["shown"], pictured["ready"]) == (True, True)
+    assert pictured["figure"]["bottom"] < pictured["words"]["top"], "above the words"
+    middle = (pictured["figure"]["left"] + pictured["figure"]["right"]) / 2
+    assert middle == pytest.approx(180, abs=1), "in the middle of the screen, as the words are"
+
+
+def test_a_cards_picture_is_drawn_again_on_the_page_a_step_goes_to(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+
+    async def run(s: Studio) -> None:
+        home = s.page.url
+        await s.card({"kicker": "Next", "title": "A page loaded under the card", "sub": "", "picture": "wave"})
+        await s.page.goto(home + "b")
+        await s.page.wait_for_function(f"() => ({CARD_PICTURE})().ready")
+        seen["there"] = await s.page.evaluate(CARD_PICTURE)
+        seen["card"] = await s.page.evaluate(READ)
+        await s.card(None)
+
+    _rehearse(tmp_path, run, chromium, pictures=_pictures(tmp_path))
+
+    assert seen["card"]["card"] == "A page loaded under the card"
+    assert seen["there"]["shown"] and seen["there"]["src"].startswith("data:image/svg+xml;base64,")
+
+
+def test_a_card_whose_picture_the_page_will_not_draw_stops_the_lesson(tmp_path: Path, chromium: str | None) -> None:
+    async def run(s: Studio) -> None:
+        await s.card({"kicker": "Next", "title": "On a strict page", "sub": "", "picture": "wave"})
+
+    with pytest.raises(RuntimeError, match="picture 'wave' .* was not drawn on .*/strict: .*img-src data:"):
+        _rehearse(tmp_path, run, chromium, pictures=_pictures(tmp_path), app=_Site("strict"))
+
+
+def test_a_card_whose_picture_is_not_a_picture_stops_the_lesson(tmp_path: Path, chromium: str | None) -> None:
+    broken = tmp_path / "wave.png"
+    broken.write_bytes(b"words, not a picture")
+
+    async def run(s: Studio) -> None:
+        await s.card({"kicker": "Next", "title": "A broken picture", "sub": "", "picture": "wave"})
+
+    with pytest.raises(RuntimeError, match="picture 'wave' .*wave.png.* was not drawn"):
+        _rehearse(tmp_path, run, chromium, pictures={"wave": broken})
+
+
+def test_a_card_naming_a_picture_the_lesson_does_not_hold_stops_the_lesson(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.card({"kicker": "Next", "title": "A picture never given", "sub": "", "picture": "bow"})
+
+    with pytest.raises(ValueError, match="names the picture 'bow'; Lesson.pictures holds 'wave'"):
+        _rehearse(tmp_path, run, chromium, pictures=_pictures(tmp_path))
 
 
 def test_the_lessons_own_recording_chooses_no_thumbnail_frame(tmp_path: Path, chromium: str | None) -> None:
@@ -1056,7 +1228,7 @@ def _filmed(tmp_path: Path, run: Callable[[Studio], Awaitable[None]], chromium: 
 #: A card's points, read from the page: each row's mark and its words.
 POINTS = """() => {
   const root = [...document.documentElement.children].find((el) => el.style.zIndex === "2147483000");
-  const list = root.children[2].children[2].children[4];
+  const list = root.children[2].children[2].children[1].children[4];
   return getComputedStyle(list).display === "none"
     ? [] : [...list.children].map((row) => [row.children[0].textContent, row.children[1].textContent]);
 }"""
@@ -1617,6 +1789,48 @@ def test_a_lesson_is_refused_what_the_voice_the_mix_and_the_page_cannot_take(
 ) -> None:
     with pytest.raises(ValueError, match=problem):
         _lesson(**fields)
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"pictures": {"wave": Path("wave.gif")}}, r"pictures\['wave'\] is wave.gif: a picture is an SVG, PNG"),
+        ({"pictures": {"wave": Path("wave")}}, r"pictures\['wave'\] is wave: a picture is an SVG, PNG"),
+        (
+            {"title": {"kicker": "", "title": "A card", "sub": "", "picture": "bow"}},
+            "The title card names the picture 'bow', which Lesson.pictures does not hold",
+        ),
+        (
+            {"thumbnail": {"title": "A *thumbnail*", "picture": "bow"}},
+            "The thumbnail names the picture 'bow', which Lesson.pictures does not hold",
+        ),
+    ],
+    ids=["a gif", "no suffix", "a title card's unknown picture", "a thumbnail's unknown picture"],
+)
+def test_a_lesson_is_refused_a_picture_it_cannot_show(fields: dict[str, Any], problem: str) -> None:
+    with pytest.raises(ValueError, match=problem):
+        _lesson(**{"pictures": {"wave": Path("wave.svg")}, **fields})
+
+
+def test_a_lessons_pictures_are_looked_for_when_a_card_draws_one_not_when_it_is_made() -> None:
+    lesson = _lesson(
+        pictures={"wave": Path("not-there.SVG"), "bow": Path("bow.jpeg")},
+        title={"kicker": "", "title": "A card", "sub": "", "picture": "wave"},
+        thumbnail={"title": "A *thumbnail*", "picture": "bow"},
+    )
+    assert set(lesson.pictures) == {"wave", "bow"}, "a suffix in capitals is the same suffix"
+
+
+def test_a_picture_is_handed_over_as_a_data_address_of_its_own_type(tmp_path: Path) -> None:
+    for name, kind in (
+        ("a.svg", "image/svg+xml"),
+        ("b.PNG", "image/png"),
+        ("c.jpg", "image/jpeg"),
+        ("d.webp", "image/webp"),
+    ):
+        (tmp_path / name).write_bytes(b"picture")
+        lesson = _lesson(pictures={"it": tmp_path / name})
+        assert studio.picture_address(lesson, "it") == f"data:{kind};base64,cGljdHVyZQ=="
 
 
 @pytest.mark.parametrize("given", [3, ["track.wav"], b"track.wav", {"file": "track.wav"}])
