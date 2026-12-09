@@ -109,10 +109,12 @@ A `Lesson` holds:
 | --- | --- |
 | `page` | its page (below), which names the folder it records into |
 | `title` | the title card, which is also the poster: `kicker`, `title` and `sub`; the video's name in its file and its report, whether it opens on a card or not |
-| `narration` | every line, by key: `text` is the caption, and `spoken` what the voice says instead, if anything |
+| `narration` | every line, by key: `text` is the caption, and `spoken` what the voice says instead, if anything; `speed`, the line's own; `file`, a recording a person made, played in its place (below) |
 | `run` | its steps |
 | `app` | the product it films, and how to start it (below) |
-| `voice` | Kokoro's voice, `af_heart` unless it says; or a blend of several, a mapping of voices to weights such as `{"am_onyx": 0.6, "am_michael": 0.4}`, spoken in the weighted mean of their styles (below) |
+| `voice` | Kokoro's voice, `af_heart` unless it says; or a blend of several, a mapping of voices to weights such as `{"am_onyx": 0.6, "am_michael": 0.4}`, spoken in the weighted mean of their styles; or a voice of another engine, any object that keeps `narrate.Speaker` (below) |
+| `speed` | how fast the voice speaks, 1 unless it says, from 0.5 to 2 |
+| `language` | the narration's language, `en-us` unless it says: what Kokoro speaks in, and the audio track's language tag |
 | `color_scheme` | `light` or `dark`, as the browser asks the page for |
 | `setup` | steps on the page before the recording starts, so a lesson starts where the one before left off |
 | `commands` | stand-in programs put first on the app's `PATH` and the terminal's, each a name and the script this Python runs |
@@ -292,6 +294,16 @@ LESSON = Lesson(
   clip is kept in the voice cache under the blend it was spoken in, so a changed weight speaks the line
   again and a lesson with one voice keeps the clips it had. `python -m pageant.narrate` takes one voice
   by name.
+- **Another `voice`.** Kokoro ships, and speaks on the recording computer for nothing a line. A
+  product that wants another engine passes an object as `voice`, as it passes its app: one with
+  `identity(speed)`, a string naming everything that changes how a line sounds (the engine, its model,
+  the voice, the language), and `say(words, path, speed)`, which writes a 16-bit WAV file and returns a
+  `narrate.Said` holding each word given with its start and end. Kokoro is then never loaded. A hosted
+  voice reads its own key from the environment: nothing in Pageant holds one.
+- **A line a person recorded**: `{"text": "Hi, I'm Bailey.", "file": "/path/to/takes/hook.wav"}` plays
+  that file in place of the voice's, resampled and levelled with the lines round it as every clip is.
+  A WAV file of 16-bit samples plays as it is; another format is converted once by ffmpeg. Its words
+  share its time by their letters, and the report counts it among the lines shared.
 - **`page_clock`** names a function on the page, as an expression (`"window.render"`; a method keeps
   its object), which the film calls with the video's time in seconds before it paints each frame, and
   waits for, whether it is `async` or not: frame `n` of the video is drawn by `render(n / 60)`, from
@@ -536,6 +548,14 @@ lesson says it:
 
 ```bash
 python -m pageant.narrate "Install one from a zip file."
+```
+
+To choose a product's voice, give `--voice` again for each to hear, and `--model` for another of
+Kokoro's model files: each reading is written beside the others (`line.af_heart.wav`,
+`line.am_onyx.wav`), at `--speed` and `--lang` if given.
+
+```bash
+python -m pageant.narrate "Install one from a zip file." --voice af_heart --voice am_onyx --speed 1.1
 ```
 
 ## Developing
