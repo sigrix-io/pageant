@@ -8,6 +8,11 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- `music.lively`: a livelier bed for a Short, synthesised as the calm one is, with a pulse (a kick on
+  every beat, hats, a clap where its groove has one, a pumping pad) and a lead that climbs through
+  each section. The same for the same length, groove and seed; peaks at -1 dBFS; its `Groove` gives
+  its tempo and first beat. Three grooves (`bright`, `drive`, `lift`) are candidates, to be chosen by
+  ear; `python -m pageant.music 20 bed.wav bright` writes one. The calm bed is unchanged.
 - `Lesson.pictures`: pictures a card or the thumbnail may show beside its words, by name (an SVG, PNG,
   JPEG or WebP file each), such as a mascot in a pose for each card. A card names one as `"picture"`
   (the title card, `s.card` and `s.tell`), drawn to the left of its words on the landscape screen and

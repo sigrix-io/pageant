@@ -243,6 +243,154 @@ def compose(seconds: float) -> np.ndarray:
     return np.asarray(mix / np.abs(mix).max() * 10 ** (-1 / 20))
 
 
+@dataclass(frozen=True)
+class Groove:
+    """A livelier bed for a Short (``lively``): a tempo, a progression and a pulse, made as the calm one is.
+
+    ``tempo`` is in beats a minute, and the first beat is at ``first_beat`` seconds, so a storyboard can
+    cut its scenes on the beat. ``key`` shifts every note by that many semitones from D; ``kick``,
+    ``clap`` and ``hats`` are the drums' levels (0 for none); ``pump`` how far the pad ducks on each beat;
+    ``rise`` the lead's steps up through each section's eight bars.
+    """
+
+    name: str
+    tempo: float
+    chords: tuple[str, ...]
+    key: int = 0
+    kick: float = 0.5
+    clap: float = 0.0
+    hats: float = 0.12
+    pump: float = 0.5
+    bass_eighths: tuple[int, ...] = (1, 1, 1, 1, 1, 1, 1, 1)
+    sixteenths: bool = True
+    rise: int = 7
+    first_beat: float = 0.0
+
+    @property
+    def beat(self) -> float:
+        return 60 / self.tempo
+
+    def beats(self, seconds: float) -> np.ndarray:
+        """Every beat's time in a track ``seconds`` long."""
+
+        return np.arange(self.first_beat, seconds, self.beat)
+
+
+#: The candidates for the lively bed, to be heard side by side; the one chosen by ear stays.
+GROOVES = {
+    "bright": Groove("bright", 112, ("Dmaj9", "A(add9)", "Bm7", "Gmaj7"), hats=0.10, pump=0.45),
+    "drive": Groove(
+        "drive",
+        120,
+        ("Bm7", "Gmaj7", "Dmaj9", "A(add9)"),
+        key=-2,
+        clap=0.32,
+        hats=0.14,
+        pump=0.6,
+        bass_eighths=(1, 0, 1, 1, 0, 1, 1, 0),
+    ),
+    "lift": Groove(
+        "lift",
+        100,
+        ("Gmaj7", "A(add9)", "F#m7", "Bm7"),
+        key=2,
+        kick=0.42,
+        hats=0.08,
+        pump=0.7,
+        bass_eighths=(1, 0, 0, 1, 0, 0, 1, 0),
+        sixteenths=False,
+        rise=9,
+    ),
+}
+#: The scale the lead rises through, as semitones above D: D major.
+SCALE = (0, 2, 4, 7, 9, 11, 12, 14, 16, 19, 21, 23, 24)
+
+
+def kick(seed: np.random.Generator) -> np.ndarray:
+    """A soft kick: a sine that falls from 110 Hz to 48 Hz, gone in a quarter of a second."""
+
+    t = np.arange(int(0.32 * RATE)) / RATE
+    sweep = 48 + 62 * np.exp(-t / 0.035)
+    tone = np.sin(2 * np.pi * np.cumsum(sweep) / RATE) * np.exp(-t / 0.11)
+    tone[: int(0.002 * RATE)] *= np.linspace(0, 1, int(0.002 * RATE))
+    return np.stack([tone, tone], axis=1)
+
+
+def noise_hit(rng: np.random.Generator, seconds: float, decay: float, low: float) -> np.ndarray:
+    """A burst of noise above ``low`` Hz, as a hat or a clap is, its two sides decorrelated."""
+
+    n = int(seconds * RATE)
+    burst = rng.standard_normal((n, 2)) * np.exp(-np.arange(n) / RATE / decay)[:, None]
+    return np.asarray(burst - smooth(burst, low))
+
+
+def lively(seconds: float, groove: Groove | str = "bright", seed: int = 11) -> np.ndarray:
+    """A bed with a pulse, ``seconds`` long: the same for the same length, groove and seed.
+
+    Two bars a chord, four chords a section. A kick on every beat, hats on the off-beats and a clap on
+    two and four where the groove has them, a bass in eighths, a plucked arpeggio, a pad that pumps
+    with the beat, and a lead that climbs through each section and lands on its root. It starts on a
+    beat and ends faded over its last bar. 48 kHz stereo, peaking at -1 dBFS.
+    """
+
+    groove = GROOVES[groove] if isinstance(groove, str) else groove
+    rng = np.random.default_rng(seed)
+    beat, total = groove.beat, int(seconds * RATE)
+    bar, chord_seconds = 4 * beat, 8 * beat
+    size = total + 3 * RATE
+    pad, bass, arpeggio, lead, drums = (np.zeros((size, 2)) for _ in range(5))
+    shift = groove.key
+    count = math.ceil(seconds / chord_seconds)
+    for index in range(count):
+        name, at = groove.chords[index % len(groove.chords)], groove.first_beat + index * chord_seconds
+        length = chord_seconds + 0.6
+        for note in CHORDS[name]:
+            add(pad, pad_note(note + shift, length, rng) * envelope(int(length * RATE), 0.08, 0.6)[:, None], at, 0.12)
+        for eighth in range(16):
+            if groove.bass_eighths[eighth % 8]:
+                t = np.arange(int(beat / 2 * 0.9 * RATE)) / RATE
+                f = hz(ROOTS[name] + shift + (12 if eighth % 4 == 3 else 0))
+                low = (np.sin(2 * np.pi * f * t) + 0.35 * np.sin(4 * np.pi * f * t)) * envelope(len(t), 0.004, 0.05)
+                add(bass, np.stack([low, low], axis=1), at + eighth * beat / 2, 0.3)
+        notes, steps = ARPEGGIOS[name], 32 if groove.sixteenths else 16
+        for step in range(steps):
+            note = notes[(step * 3) % len(notes)] + shift + (12 if step % 8 == 7 else 0)
+            add(arpeggio, pluck(note, 0.35 if step % 2 else 0.65), at + step * chord_seconds / steps, 0.05)
+        # The lead climbs a step a bar through the section, from the chord's root, and lands an octave up.
+        section_bar = (index % 4) * 2
+        for half in range(2):
+            degree = min(len(SCALE) - 1, round((section_bar + half) * groove.rise / 7))
+            note = 74 + shift + SCALE[degree]
+            t = np.arange(int(bar * 0.95 * RATE)) / RATE
+            # A slight vibrato, as the phase of a frequency that wavers.
+            phase = 2 * np.pi * np.cumsum(hz(note) * (1 + 0.003 * np.sin(2 * np.pi * 5.2 * t))) / RATE
+            tone = sum(a * np.sin(k * phase) for k, a in ((1, 1.0), (2, 0.4), (3, 0.18), (5, 0.06)))
+            tone = tone * envelope(len(t), 0.02, 0.35) * (0.55 + 0.45 * np.exp(-t / 0.4))
+            add(lead, np.stack([tone * 0.8, tone], axis=1), at + half * bar, 0.06)
+    for at in groove.beats(seconds):
+        number = round((at - groove.first_beat) / beat)
+        if groove.kick:
+            add(drums, kick(rng), at, groove.kick)
+        if groove.clap and number % 2 == 1:
+            add(drums, noise_hit(rng, 0.25, 0.045, 1_200), at, groove.clap)
+        if groove.hats:
+            add(drums, noise_hit(rng, 0.08, 0.018, 7_000), at + beat / 2, groove.hats)
+    # The pad and the arpeggio duck on each beat, as a kick presses them, so the pulse is felt.
+    t = (np.arange(size) / RATE - groove.first_beat) % beat
+    pump = 1 - groove.pump * np.exp(-t / (beat * 0.28)) * (np.arange(size) / RATE >= groove.first_beat)
+    room = reverb(
+        smooth(pad, 3_200) * pump[:, None] + smooth(arpeggio, 7_000) * pump[:, None] + smooth(lead, 5_000),
+        rng,
+        1.8,
+        0.18,
+    )
+    # The low end stays dry, out of the room, and the bass gives way to the kick while it rings.
+    low = smooth(bass, 900) * (1 - (0.9 if groove.kick else 0) * np.exp(-t / 0.09))[:, None]
+    mix = room + low + drums
+    mix = mix[:total] * envelope(total, 0.01, min(bar, seconds / 4))[:, None]
+    return np.asarray(mix / np.abs(mix).max() * 10 ** (-1 / 20))
+
+
 #: What plays under a lesson's voice: a function of a length in seconds that makes the track (``compose``
 #: is the bed's), the path of an audio file, or ``None`` for no music.
 Score: TypeAlias = Callable[[float], np.ndarray] | str | os.PathLike[str] | None
@@ -284,4 +432,8 @@ def write(path: Path, seconds: float) -> None:
 
 
 if __name__ == "__main__":
-    write(Path(sys.argv[2]), float(sys.argv[1]))
+    # python -m pageant.music SECONDS FILE [GROOVE]: the calm bed, or a lively one by its groove's name.
+    if len(sys.argv) > 3:
+        write_track(Path(sys.argv[2]), lively(float(sys.argv[1]), sys.argv[3]))
+    else:
+        write(Path(sys.argv[2]), float(sys.argv[1]))
