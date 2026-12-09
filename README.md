@@ -117,6 +117,7 @@ A `Lesson` holds:
 | `setup` | steps on the page before the recording starts, so a lesson starts where the one before left off |
 | `commands` | stand-in programs put first on the app's `PATH` and the terminal's, each a name and the script this Python runs |
 | `mark` | the product's mark on the title cards: the address its app serves it at, and the file |
+| `pictures` | pictures a card or the thumbnail may show beside its words, by name: each an SVG, PNG, JPEG or WebP file, such as a mascot in a pose for each card (below) |
 | `label_corner` | where the chapter label sits: `top-right`, or `top-left` for an app whose controls are on the right |
 | `label_seconds` | how long the chapter label shows after its chapter starts; unset, it stays up until the next one |
 | `pronounce` | words the voice says differently from how they are written, respelled in every line it speaks while the captions keep the written form: `{"example.io": "example dot eye oh"}` |
@@ -133,7 +134,7 @@ A lesson's steps call the studio, `s`:
 
 | Step | What it does |
 | --- | --- |
-| `s.card(spec, ms)`, `s.card(None)` | a title card over the page, with the product's mark; `None` lifts it (a lesson with `title_card=False` opens with none up). `spec`'s `points` are a short list under the title, numbered, or ticked with `"checks": True` for a recap; `"mark": ""` draws it with no mark |
+| `s.card(spec, ms)`, `s.card(None)` | a title card over the page, with the product's mark; `None` lifts it (a lesson with `title_card=False` opens with none up). `spec`'s `points` are a short list under the title, numbered, or ticked with `"checks": True` for a recap; `"mark": ""` draws it with no mark; `"picture"` names one of the lesson's `pictures` to draw beside the words |
 | `s.tell(spec, key, ms, at)` | a card whose points come up one at a time while the line `key` is spoken over it: the first as the voice starts, each next at its share of the line in `at` (evenly, if none), so a line that names them in order shows each as it is said |
 | `s.chapter(title)` | the label on screen, and a chapter of the video from here on |
 | `s.say(key_or_text, ms)` | a caption, held as long as its voice, or long enough to read; a shorter `ms` lets the voice run on under the steps that follow. With `captions_drawn=False` none is drawn, and `captions.vtt` has it all the same |
@@ -226,6 +227,32 @@ and the pointer is a fingertip that presses in on a tap. A step keeps what it po
 captions, which sit higher than a computer's. The page fills the frame at a phone's own size, so the
 camera does not move: a lesson on a phone's screen takes no `zoom`, no thumbnail and no YouTube cut,
 and keeps its captions in the picture, where a vertical video's viewers read them.
+
+### Pictures on the cards
+
+A card can show a picture beside its words: a mascot, say, in a pose for each card. The lesson holds
+its pictures by name, and a card names one, the title card and the thumbnail's words as well:
+
+```python
+LESSON = Lesson(
+    ...,
+    title={"kicker": "Notebook · lesson 1", "title": "Your first note", "sub": "", "picture": "wave"},
+    pictures={"wave": SITE / "mascot-wave.svg", "cheer": SITE / "mascot-cheer.svg"},
+    thumbnail={"title": "Find *a note* fast", "picture": "cheer"},
+)
+
+
+async def run(s):
+    ...
+    await s.card({"kicker": "Recap", "title": "What you did", "points": POINTS, "checks": True, "picture": "cheer"})
+```
+
+On a computer's screen the picture stands to the left of the words, which are set left beside it; on
+a phone's it is above them. A card with no picture is the column of words it always was. The picture
+reaches the page as a `data:` address, so it is drawn whatever the app serves, but the app's
+Content-Security-Policy has to allow that (`img-src data:`): a card whose picture the page does not
+draw stops the lesson with that said, rather than filming the card without it. A card's step returns
+once its picture is ready to paint, so the title card is the poster with its picture in it.
 
 ### A film that is not a tutorial
 
@@ -409,7 +436,8 @@ The cut also makes the video's thumbnail, `thumbnail.jpg`, where the lesson says
 (`Lesson(thumbnail={"title": "Find *a note* fast"})`, a starred part in the accent colour, with an
 optional `kicker` and `brand`) and chooses its picture: `await s.thumbnail()` keeps the frame on
 screen at that step, zoomed where the camera has moved in. It is composed in Inter beside the
-product's mark, at 1920×1080 and under YouTube's 2 MB.
+product's mark, at 1920×1080 and under YouTube's 2 MB. A `picture` in its words, one of the lesson's
+`pictures`, stands in front of the frame's lower corner.
 
 ```bash
 pageant youtube-text notebook/pages.py --link notebook-lesson-1-your-first-note=https://example.com/go/abc

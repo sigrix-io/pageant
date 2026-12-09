@@ -1,8 +1,9 @@
 <!doctype html>
 <!--
   A lesson's YouTube thumbnail (studio.py's _thumbnail): its words, its product's mark and a frame of
-  the lesson, composed on a page of Pageant's own once the film has stopped rolling, and kept as the
-  YouTube cut's thumbnail.jpg. A thumbnail is seen small, beside others, so its words are few and
+  the lesson, and a picture of the lesson's own if its words name one (Lesson.pictures), standing in
+  front of the frame's corner, composed on a page of Pageant's own once the film has stopped rolling,
+  and kept as the YouTube cut's thumbnail.jpg. A thumbnail is seen small, beside others, so its words are few and
   large and its picture is the moment the lesson chose (Studio.thumbnail), zoomed where the camera was.
   The words are set in Inter, which the page asks Google Fonts for: a lesson that routes its fonts
   serves them, and a system face stands in where nothing answers.
@@ -31,6 +32,18 @@
       box-shadow: 0 34px 90px rgba(0, 0, 0, 0.66), 0 0 0 2px rgba(255, 255, 255, 0.09);
     }
     .shot:not([src]) { display: none; }
+    .figure {
+      position: absolute;
+      z-index: 2;
+      right: 28px;
+      bottom: 0;
+      height: 330px;
+      max-width: 420px;
+      object-fit: contain;
+      object-position: bottom;
+      filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.55));
+    }
+    .figure:not([src]) { display: none; }
     .words {
       position: absolute;
       z-index: 1;
@@ -62,15 +75,16 @@
 </head>
 <body>
   <img class="shot" alt="">
+  <img class="figure" alt="">
   <div class="words">
     <div class="brand"></div>
     <div class="kicker"></div>
     <div class="title"></div>
   </div>
   <script>
-    // Fill the thumbnail in and answer once its faces and pictures are ready to paint. A *starred*
-    // part of the title is drawn in the accent colour.
-    window.thumbnail = async ({ title, kicker = "", brand = "", mark = "", shot = "" }) => {
+    // Fill the thumbnail in and answer once its faces and pictures are ready to paint: true, or false
+    // when the lesson's picture cannot be drawn. A *starred* part of the title is drawn in the accent colour.
+    window.thumbnail = async ({ title, kicker = "", brand = "", mark = "", shot = "", picture = "" }) => {
       const heading = document.querySelector(".title");
       title.split("*").forEach((part, index) => {
         if (!part) return;
@@ -88,9 +102,11 @@
       }
       if (brand) named.append(document.createTextNode(brand));
       if (shot) document.querySelector(".shot").src = shot;
+      const figure = document.querySelector(".figure");
+      if (picture) figure.src = picture;
       await document.fonts.ready;
       await Promise.all([...document.images].filter((image) => image.src).map((image) => image.decode().catch(() => {})));
-      return true;
+      return !picture || (figure.complete && figure.naturalWidth > 0);
     };
   </script>
 </body>

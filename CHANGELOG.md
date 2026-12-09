@@ -8,6 +8,14 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- `Lesson.pictures`: pictures a card or the thumbnail may show beside its words, by name (an SVG, PNG,
+  JPEG or WebP file each), such as a mascot in a pose for each card. A card names one as `"picture"`
+  (the title card, `s.card` and `s.tell`), drawn to the left of its words on the landscape screen and
+  above them on a phone's; the thumbnail's words name one to stand in front of the frame's lower
+  corner. It reaches the page as a `data:` address, so the app's CSP has to allow `img-src data:`: a
+  card whose picture is not drawn stops the lesson, and a card's step returns once its picture is ready
+  to paint. A card with no picture is drawn exactly as before, pixel for pixel; the overlay keeps the
+  card's words in a column of their own (`overlay.js`).
 - A lesson that is not a tutorial can be recorded through `record`, with the tutorial default as it was:
   `Lesson.title_card`, `Lesson.pointer` and `Lesson.captions_drawn` turn off, each on its own, the title
   card the video opens on (the poster is then its first frame), the pointer and the ripple a click makes

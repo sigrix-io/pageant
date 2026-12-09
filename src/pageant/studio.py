@@ -33,6 +33,7 @@ recording spends its minutes on it.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import math
@@ -73,6 +74,15 @@ SETTLE_CAP = 3.0
 #: A draw that a page load cuts off is made again on the page that replaced it, up to this many
 #: pages in a row.
 DRAW_ATTEMPTS = 3
+#: What a card's or the thumbnail's picture may be (``Lesson.pictures``), by its file's suffix, and the
+#: type its ``data:`` address names: the pictures every browser draws in an ``<img>``.
+PICTURE_TYPES = {
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 #: In a rehearsal, no wait is longer than this, in seconds.
 REHEARSAL_WAIT = 0.25
 #: How long the spotlight takes to fade out, in seconds (``overlay.js``).
@@ -161,6 +171,12 @@ class Lesson:
     #: Python: a script and its first arguments, such as a stand-in for a service the app calls.
     commands: Mapping[str, Sequence[str | Path]] = field(default_factory=dict)
     mark: Mark | None = None
+    #: Pictures a card or the thumbnail may show beside its words, by name: each an SVG, PNG, JPEG or WebP
+    #: file. A card names one as its ``picture`` (the title card, a step's ``s.card`` and ``s.tell``, and the
+    #: thumbnail's words alike), which is drawn to the left of the card's words on the landscape screen and
+    #: above them on a phone's. It reaches the page as a ``data:`` address, so the app's CSP has to allow
+    #: ``img-src data:``: a card whose picture the page does not draw stops the lesson.
+    pictures: Mapping[str, Path] = field(default_factory=dict)
     #: Where the chapter label sits: ``top-right``, or ``top-left`` for an app whose controls are on the right.
     label_corner: Literal["top-right", "top-left"] = "top-right"
     #: How long the label shows after its chapter starts, in seconds; ``None`` keeps it up until the next one.
@@ -177,7 +193,8 @@ class Lesson:
     zoom: float = 1.0
     #: The YouTube thumbnail's words: a short ``title`` (a ``*starred*`` part in the accent colour), and
     #: optionally a ``kicker`` above it (the title card's, unless given) and a ``brand`` beside the
-    #: ``mark``. Its picture is the frame the lesson chose with ``Studio.thumbnail``; the YouTube cut
+    #: ``mark``; and a ``picture`` of ``Lesson.pictures``, if it names one, standing between the words and
+    #: the frame. The frame is the one the lesson chose with ``Studio.thumbnail``; the YouTube cut
     #: (``record(youtube=True)``) composes it, as ``thumbnail.jpg``. Only on the landscape screen.
     thumbnail: Mapping[str, str] | None = None
     #: The screen the lesson is filmed on (``camera.py``): a computer's, ``LANDSCAPE``, unless it says;
@@ -231,6 +248,16 @@ class Lesson:
                 "A lesson's music is None, the path of an audio file, or a function of a length in seconds "
                 f"that makes the track, not {self.music!r}."
             )
+        for name, file in self.pictures.items():
+            if Path(file).suffix.lower() not in PICTURE_TYPES:
+                raise ValueError(
+                    f"Lesson.pictures[{name!r}] is {file}: a picture is an SVG, PNG, JPEG or WebP file, "
+                    "known by its suffix."
+                )
+        for where, words in (("title card", self.title), ("thumbnail", self.thumbnail or {})):
+            named = words.get("picture")
+            if named and named not in self.pictures:
+                raise ValueError(f"The {where} names the picture {named!r}, which Lesson.pictures does not hold.")
         if self.page_clock is not None and not (isinstance(self.page_clock, str) and self.page_clock.strip()):
             raise ValueError(
                 f"A lesson's page_clock is the name of a function on its page, such as 'window.render', not {self.page_clock!r}."
@@ -326,6 +353,8 @@ class Studio:
     captions_drawn: bool = True
     _caption: str | None = field(default=None, init=False, repr=False)
     _card: Mapping[str, Any] | None = field(default=None, init=False, repr=False)
+    #: Each picture a card has drawn, by name, as its ``data:`` address, read from its file once.
+    _pictures: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     #: Takes away the script that hands what is on screen to the next document (``_carry``).
     _uncarry: Callable[[], Awaitable[None]] | None = field(default=None, init=False, repr=False)
     #: Takes the label down ``Lesson.label_seconds`` after its chapter started (``_label_after``).
@@ -584,15 +613,50 @@ class Studio:
 
         ``spec`` holds a ``kicker``, ``title`` and ``sub``, and may hold ``points``: a short list drawn
         under them, numbered, or ticked with ``checks``. ``"mark": ""`` draws the card with no mark.
+        ``picture`` names one of ``Lesson.pictures`` to draw beside the words; the card is up, with its
+        picture ready to paint, before this returns.
         """
 
         if spec is not None and self.lesson.mark is not None and "mark" not in spec:
             spec = {**spec, "mark": self.lesson.mark.url}
+        picture = spec.get("picture") if spec is not None else None
+        if spec is not None and picture:
+            spec = {**spec, "picture": self._picture(picture)}
         if spec is not None:
             self._cut(WHOLE)
         self._card = spec
         await self._show()
+        if picture:
+            await self._pictured(picture)
         await self.sleep(hold_ms)
+
+    def _picture(self, name: str) -> str:
+        """The picture ``Lesson.pictures`` holds by ``name``, as the ``data:`` address a card draws it from."""
+
+        if name not in self._pictures:
+            self._pictures[name] = picture_address(self.lesson, name)
+        return self._pictures[name]
+
+    async def _pictured(self, name: str) -> None:
+        """Wait until the card's picture is ready to paint, and stop the lesson if the page cannot draw it.
+
+        A page load can cut the question off, as it can a drawing (``_on_page``); the page that
+        replaced it has the card, and is asked in its turn.
+        """
+
+        for attempt in range(1, DRAW_ATTEMPTS + 1):
+            try:
+                drawn = await self.page.evaluate("() => window.__demo.pictured()")
+                break
+            except PlaywrightError:
+                if attempt == DRAW_ATTEMPTS or self.page.is_closed():
+                    raise
+        if not drawn:
+            raise RuntimeError(
+                f"The card's picture {name!r} ({self.lesson.pictures[name]}) was not drawn on {self.page.url}: "
+                "a picture reaches the page as a data: address, so its Content-Security-Policy has to allow "
+                "img-src data:, and the file has to be the picture its suffix says."
+            )
 
     async def tell(self, spec: Mapping[str, Any], key: str, extra_ms: float = 0, at: Sequence[float] = ()) -> None:
         """A card whose points come up one at a time while ``key`` is spoken over it, as a list is read out.
@@ -1073,6 +1137,18 @@ async def _staged(
         running.stop()
 
 
+def picture_address(lesson: Lesson, name: str) -> str:
+    """The picture ``lesson.pictures`` holds by ``name``, as a ``data:`` address: how a card and the
+    thumbnail are handed it, whatever the app serves."""
+
+    file = lesson.pictures.get(name)
+    if file is None:
+        held = ", ".join(repr(known) for known in sorted(lesson.pictures)) or "none"
+        raise ValueError(f"A card names the picture {name!r}; Lesson.pictures holds {held}.")
+    kind = PICTURE_TYPES[Path(file).suffix.lower()]
+    return f"data:{kind};base64,{base64.b64encode(Path(file).read_bytes()).decode('ascii')}"
+
+
 async def _open(studio: Studio) -> None:
     """The lesson's first moments, before its video starts: the pointer put in the middle of the screen and
     the title card up for the next 0.7 s, each unless the lesson does without it (``Lesson.pointer``,
@@ -1143,7 +1219,7 @@ async def _thumbnail(studio: Studio, folder: Path) -> None:
     await studio.page.goto(studio.terminal_url + "thumbnail")
     await studio.page.wait_for_function("() => typeof window.thumbnail === 'function' && window.__demo")
     await studio.page.evaluate("() => window.__demo.pointer(false)")
-    await studio.page.evaluate(
+    ready = await studio.page.evaluate(
         "(words) => window.thumbnail(words)",
         {
             "title": words["title"],
@@ -1151,8 +1227,14 @@ async def _thumbnail(studio: Studio, folder: Path) -> None:
             "brand": words.get("brand", ""),
             "mark": lesson.mark.url if lesson.mark is not None else "",
             "shot": "/shot.jpg",
+            "picture": picture_address(lesson, words["picture"]) if words.get("picture") else "",
         },
     )
+    if words.get("picture") and not ready:
+        raise RuntimeError(
+            f"The thumbnail's picture {words['picture']!r} ({lesson.pictures[words['picture']]}) was not drawn: "
+            "the file has to be the picture its suffix says."
+        )
     picture = await studio.film.picture()
     if picture is None:
         raise RuntimeError("Chromium painted no picture of the thumbnail.")

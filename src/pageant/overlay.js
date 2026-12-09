@@ -13,7 +13,9 @@
 //
 // Built with the CSSOM only (element.style), never a <style> element or a style="" attribute, so
 // an app's own CSP (style-src 'self') stays on and the page renders as a person sees it. The title
-// card's mark is an address on the page's own origin (Lesson.mark), which that CSP allows too.
+// card's mark is an address on the page's own origin (Lesson.mark), which that CSP allows too. A
+// card's picture (Lesson.pictures) is a data: address, which the page's CSP has to allow
+// (img-src data:); the studio asks pictured() whether it drew, and stops the lesson if not.
 //
 // A screen held upright, a phone's (camera.PHONE), is laid out for a phone: what is drawn is sized
 // for it, the caption sits above the foot of the screen that a vertical video's player covers with
@@ -38,6 +40,9 @@
     chip: { top: "12px", padding: "5px 11px", font: "600 12px/1.2 " + FONT },
     card: { gap: "10px", padding: "0 24px", background: "radial-gradient(520px 900px at 50% 40%, #232842, #0e1018)" },
     logo: { width: "60px", height: "65px", marginBottom: "6px" },
+    // A card's picture: above its words on a phone's screen, as the card is a column there.
+    figure: { height: "190px", maxWidth: "100%" },
+    beside: null,
     kicker: { font: "600 12px/1.25 " + FONT },
     title: { font: "700 30px/1.15 " + FONT, maxWidth: "100%" },
     sub: { font: "400 16px/1.45 " + FONT, maxWidth: "100%" },
@@ -50,6 +55,10 @@
     chip: { top: "12px", padding: "7px 15px", font: "600 15px/1.2 " + FONT },
     card: { gap: "14px", background: "radial-gradient(1200px 600px at 50% 40%, #232842, #0e1018)" },
     logo: { width: "84px", height: "91px", marginBottom: "10px" },
+    // A card's picture: to the left of its words on a computer's screen, which are then set left
+    // and narrower, so the two fit the screen side by side.
+    figure: { height: "340px", maxWidth: "400px" },
+    beside: { gap: "56px", words: "760px" },
     kicker: { font: "600 18px/1.2 " + FONT },
     title: { font: "700 54px/1.1 " + FONT, maxWidth: "1000px" },
     sub: { font: "400 24px/1.45 " + FONT, maxWidth: "900px" },
@@ -81,6 +90,7 @@
       const spec = shown.card;
       if (spec) {
         if (spec.mark) { ui.logo.src = spec.mark; ui.logo.style.display = ""; } else { ui.logo.style.display = "none"; }
+        draw.figure(spec.picture || "");
         ui.kicker.textContent = spec.kicker || "";
         ui.title.textContent = spec.title || "";
         ui.sub.textContent = spec.sub || "";
@@ -89,6 +99,24 @@
       }
       ui.card.style.opacity = spec ? "1" : "0";
       draw.pointer();
+    },
+    // A card's picture, or none. With none the card is the column of words it always was; with one it
+    // is drawn above them on a phone's screen, and beside them on a computer's.
+    figure(picture) {
+      if (!picture) {
+        ui.figure.removeAttribute("src");
+        ui.figure.style.display = "none";
+      } else {
+        // The same picture again is left as it is, so a card redrawn as its points come up does not
+        // load it afresh.
+        if (ui.figure.getAttribute("src") !== picture) ui.figure.src = picture;
+        ui.figure.style.display = "";
+      }
+      const beside = !!picture && !!LOOK.beside;
+      css(ui.card, { flexDirection: beside ? "row" : "column", gap: beside ? LOOK.beside.gap : LOOK.card.gap,
+        textAlign: beside ? "left" : "center" });
+      css(ui.words, { alignItems: beside ? "flex-start" : "center", alignSelf: beside ? "auto" : "stretch",
+        maxWidth: beside ? LOOK.beside.words : "none" });
     },
     // A card's points: a numbered list, or ticked for a recap. A row already drawn stays as it is
     // and a new one fades up into place, so a list the voice reads out appears as it is read.
@@ -181,7 +209,13 @@
     ui.sub = make("div", { color: "#c9cee0", ...LOOK.sub });
     ui.points = make("ol", { display: "none", flexDirection: "column", listStyle: "none", padding: "0",
       textAlign: "left", color: "#eef0f8", ...LOOK.points });
-    ui.card.append(ui.logo, ui.kicker, ui.title, ui.sub, ui.points);
+    // The card's words in a column of their own, so a picture can stand beside them.
+    ui.words = make("div", { display: "flex", flexDirection: "column", alignItems: "center", alignSelf: "stretch",
+      gap: LOOK.card.gap });
+    ui.words.append(ui.logo, ui.kicker, ui.title, ui.sub, ui.points);
+    ui.figure = make("img", { flex: "none", objectFit: "contain", display: "none", ...LOOK.figure });
+    ui.figure.alt = "";
+    ui.card.append(ui.figure, ui.words);
     // Drawn before it is on the page, so what the page already had shows at once, with no fade.
     draw.label();
     draw.caption();
@@ -254,6 +288,12 @@
     chapter(text) { set("label", text || null); },
     card(spec) { set("card", spec || null); },
     pointer(on) { set("pointer", !!on); },
+    // Whether the card's picture is ready to paint, once it is: true with no picture up, false for one
+    // that cannot be drawn (a page whose CSP refuses data: images, or a file that is not a picture).
+    pictured() {
+      if (!ensure() || !shown.card || !shown.card.picture) return Promise.resolve(true);
+      return ui.figure.decode().then(() => true, () => false);
+    },
     // The pointer drawn at (x, y) with no mouse event the page sees: a step on its way somewhere.
     point(x, y) {
       shown.at = [x, y];
