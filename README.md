@@ -467,6 +467,49 @@ Each recorded Short gets a `youtube.txt` too: its title, its summary, a link to 
 page, what is scripted, the product's lines and tags, and its Related video, the lesson it is from,
 which a Short's player links to (a link in a Short's description is not one a viewer can follow).
 
+### Uploading to YouTube
+
+Sign in once, as the account that owns the channel, with an OAuth client of the type *Desktop app*
+from a Google Cloud project with the YouTube Data API v3 turned on:
+
+```bash
+pageant auth youtube
+```
+
+It asks for the client's id and secret (or reads `PAGEANT_YOUTUBE_CLIENT_ID` and
+`PAGEANT_YOUTUBE_CLIENT_SECRET`), opens the browser on Google's sign-in, and prints the three settings
+to keep where the publishing runs: the client's id and secret and `PAGEANT_YOUTUBE_REFRESH_TOKEN`.
+The token is a password.
+
+```bash
+pageant publish youtube notebook/pages.py --playlist "Notebook: getting started"
+```
+
+uploads each recorded lesson of the path in its order, then each Short: `video.mp4` as a resumable
+upload with the title, description and tags of its `youtube.txt`, `thumbnail.jpg` (or `cover.jpg`) as
+its thumbnail, `captions.vtt` as English subtitles, and, for a lesson of the path, the playlist,
+made if the channel has none of that name, at the lesson's place in the path. Name one recorded
+lesson's folder in place of the pages file to upload that lesson alone.
+
+Each lesson is uploaded once. `youtube-ledger.jsonl`, beside the lessons, records what became of
+each, by its slug, and a lesson already uploaded is skipped. A lesson is recorded as being sent
+before YouTube is asked, so an upload whose answer never came is not sent again: the run stops
+there, and once you have looked in YouTube Studio,
+
+```bash
+pageant resolve youtube notebook-lesson-1-your-first-note --video VIDEO_ID   # or --not-uploaded
+```
+
+records what you found, and the next run sets the thumbnail, subtitles and playlist of a video
+found, or uploads again one that is not there. A request YouTube refused before anything was
+stored, or answered with a server error, is tried again; an upload cut off resumes from what
+YouTube says it holds. A refusal for the day's quota stops the run and is not tried again that day.
+
+Every video is uploaded private, since a project YouTube has not audited may upload nothing else,
+and the command says so after each; Pageant never makes a video public. The same upload is a
+library call, `pageant.publish.publish`, whose ledger an application supplies over its own store
+(`pageant.publish.Ledger`). It takes nothing but the standard library.
+
 ## What is real, and what is scripted
 
 A lesson films the real product, and says what in it is not real wherever it is published. The
@@ -483,6 +526,9 @@ scripted: its page is the one it films, and its command really runs.
 | `pageant rehearse LESSON.py [--out DIR] [--chromium PATH] [--keep-work]` | runs the lesson through as `record` would, with nothing spoken or filmed and its long waits cut short, and stops where `record` would, keeping the page as `failure.png` in its folder in `out/`; `--keep-work` keeps the app's work folder |
 | `pageant pack PAGES.py [--out DIR] [--zip FILE]` | zips the recorded lessons of `PATH`, as `out/lessons.zip` unless `--zip` names another |
 | `pageant youtube-text PAGES.py [--out DIR] [--link SLUG=URL ...]` | writes each recorded lesson's `youtube.txt` from `PATH` and `PRODUCT`, and each Short's that `SHORTS` names |
+| `pageant auth youtube [--port N]` | signs in to YouTube once, in a browser, and prints the settings to keep |
+| `pageant publish youtube PAGES.py\|FOLDER [--playlist NAME] [--out DIR] [--ledger FILE]` | uploads each recorded lesson of `PATH`, then each Short, or one lesson's folder, once each, private, with its thumbnail and subtitles, the path's lessons into the playlist in its order |
+| `pageant resolve youtube SLUG (--video ID \| --not-uploaded) [--out DIR] [--ledger FILE]` | records what became of an upload whose fate is unknown |
 | `pageant example FOLDER` | writes the example lesson into a new folder, to record and change |
 
 To hear how the voice says a line, and see the phonemes it reads and when it says each word, before a
