@@ -53,7 +53,7 @@ pageant record notebook/lesson.py
 `pageant example` writes the example lesson into `notebook/`: Notebook, a one-page app the package
 ships, filmed in three chapters. Recording it takes a minute or two and writes
 `notebook/out/first-note/`. The first recording fetches the voice,
-[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (Apache-2.0, about 120 MB), from that
+[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (Apache-2.0, about 190 MB with its voices), from that
 project's release on GitHub, checks it against the SHA-256 in `narrate.py`, and keeps it in
 `~/.cache/pageant/` with every line it speaks, so a lesson recorded again speaks nothing it has
 spoken before.
@@ -135,7 +135,7 @@ A lesson's steps call the studio, `s`:
 | Step | What it does |
 | --- | --- |
 | `s.card(spec, ms)`, `s.card(None)` | a title card over the page, with the product's mark; `None` lifts it (a lesson with `title_card=False` opens with none up). `spec`'s `points` are a short list under the title, numbered, or ticked with `"checks": True` for a recap; `"mark": ""` draws it with no mark; `"picture"` names one of the lesson's `pictures` to draw beside the words |
-| `s.tell(spec, key, ms, at)` | a card whose points come up one at a time while the line `key` is spoken over it: the first as the voice starts, each next at its share of the line in `at` (evenly, if none), so a line that names them in order shows each as it is said |
+| `s.tell(spec, key, ms, at)` | a card whose points come up one at a time while the line `key` is spoken over it: the first as the voice starts, each next where `at` says, as a share of the line or a phrase of it, up as the phrase's first word is said (evenly, if none), so a line that names them in order shows each as it is said |
 | `s.chapter(title)` | the label on screen, and a chapter of the video from here on |
 | `s.say(key_or_text, ms)` | a caption, held as long as its voice, or long enough to read; a shorter `ms` lets the voice run on under the steps that follow. With `captions_drawn=False` none is drawn, and `captions.vtt` has it all the same |
 | `s.voice(key, ms)` | a line spoken with no caption on screen, as over a card; the captions file still has it |
@@ -485,7 +485,8 @@ scripted: its page is the one it films, and its command really runs.
 | `pageant youtube-text PAGES.py [--out DIR] [--link SLUG=URL ...]` | writes each recorded lesson's `youtube.txt` from `PATH` and `PRODUCT`, and each Short's that `SHORTS` names |
 | `pageant example FOLDER` | writes the example lesson into a new folder, to record and change |
 
-To hear how the voice says a line, and see the phonemes it reads, before a lesson says it:
+To hear how the voice says a line, and see the phonemes it reads and when it says each word, before a
+lesson says it:
 
 ```bash
 python -m pageant.narrate "Install one from a zip file."
