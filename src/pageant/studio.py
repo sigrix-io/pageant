@@ -658,12 +658,16 @@ class Studio:
                 "img-src data:, and the file has to be the picture its suffix says."
             )
 
-    async def tell(self, spec: Mapping[str, Any], key: str, extra_ms: float = 0, at: Sequence[float] = ()) -> None:
+    async def tell(
+        self, spec: Mapping[str, Any], key: str, extra_ms: float = 0, at: Sequence[float | str] = ()
+    ) -> None:
         """A card whose points come up one at a time while ``key`` is spoken over it, as a list is read out.
 
-        The first point is up as the line starts, and each next one at ``at``'s share of the line (by
-        default, an equal share apart), so a line that names the points in order shows each as it is
-        said. With no voice (a rehearsal, or an unspoken line) every point is up at once.
+        The first point is up as the line starts, and each next one where ``at`` says (by default, an
+        equal share of the line apart), so a line that names the points in order shows each as it is
+        said. An entry of ``at`` is a share of the line, or a phrase of its written words: the point is
+        up as the phrase's first word is said, by the voice's own word times. With no voice (a rehearsal,
+        or an unspoken line) every point is up at once.
         """
 
         points = list(spec.get("points") or [])
@@ -672,7 +676,10 @@ class Studio:
             await self.card(spec)
             await self.voice(key, extra_ms)
             return
-        shares = list(at) or [index / len(points) for index in range(len(points))]
+        shares = [
+            clip.at(where) / clip.seconds if isinstance(where, str) else where
+            for where in (list(at) or [index / len(points) for index in range(len(points))])
+        ]
         if len(shares) != len(points):
             raise ValueError(f"tell({key!r}): {len(points)} points, but {len(shares)} shares of the line in at")
         await self._voice_free()
@@ -1342,6 +1349,7 @@ async def record(
         chapters=[(part.start, part.text) for part in parts],
         loudness=report.measure_loudness(mp4) if sound else None,
         target=lesson.loudness if sound else None,
+        timed={key: clip.timed for key, clip in studio.clips.items()},
     )
     report.write(folder, quality, _headline(lesson))
     bundle.write_page(lesson.page, folder)
