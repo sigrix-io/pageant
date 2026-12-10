@@ -8,6 +8,18 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- Each word's time in its line, from the voice itself: `narrate.Clip.words` holds every word of the line
+  as written, with its start and end in the clip, kept beside the clip in `~/.cache/pageant/voice/`
+  (`.words.json`). The times are Kokoro's own phoneme durations (`create_timed`); a line whose caption
+  and voice differ (`spoken`, `Lesson.pronounce`) gives each written word the time of the words said
+  for it ("sigrix.io" takes "sigrix dot io"), and a line whose two forms cannot be matched stops when
+  it is spoken, before anything is filmed. Words the voice runs together ("of the") are split at its
+  own phonemes. `Clip.at(phrase)` answers when a phrase starts, and `python -m pageant.narrate` prints
+  each word with its time.
+- `s.tell(..., at=[...])` takes a phrase of the line where it takes a share: the point comes up as the
+  phrase's first word is said.
+- The report says which lines the voice timed word by word and which had their time shared over their
+  words by phonemes (`voice.words_timed`, `voice.words_shared`), and a line shared is one to look at.
 - Uploading to YouTube: `pageant auth youtube` signs in once and prints the settings to keep;
   `pageant publish youtube` uploads each recorded lesson of a pages file's path, then its Shorts, or one
   lesson's folder, each once, private, as a resumable upload with its `youtube.txt`, its thumbnail, its
@@ -219,6 +231,11 @@ described in `VERSIONING.md`.
 
 ### Changed
 
+- The voice is the half-precision model file of kokoro-onnx's `model-files-v1.1` release,
+  `kokoro-v1.0.fp16.onnx` (about 164 MB), which reports each phoneme's duration; the int8 file of
+  `model-files-v1.0` reported none. The voices file is the same. It is not the same recording: a line
+  may run a few tenths of a second longer. A clip's name in the cache now holds the model file's
+  digest, so a line the old file spoke is spoken again rather than played.
 - The YouTube cut (`pageant record --youtube`) is 2560×1440: the same 1280×720 page, painted at 2
   (`camera.YOUTUBE`), as YouTube serves 1440p in VP9 or AV1 and a small channel's 1080p in H.264. The
   lesson's own recording stays 1920×1080. A film's frame size is its screen's (`Film.screen`,

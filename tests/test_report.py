@@ -59,6 +59,7 @@ class Recording:
     )
     loudness: report.Loudness | None = dataclasses.field(default_factory=lambda: report.Loudness(-14.2, -1.8))
     size: tuple[int, int] = (1920, 1080)
+    timed: dict[str, bool] = dataclasses.field(default_factory=lambda: {"intro": True, "outro": True})
 
     def built(self) -> dict[str, Any]:
         return report.build(
@@ -71,6 +72,7 @@ class Recording:
             chapters=self.chapters,
             loudness=self.loudness,
             target=-14.0,
+            timed=self.timed,
         )
 
 
@@ -84,7 +86,13 @@ def test_a_recording_with_nothing_to_look_at_has_no_findings() -> None:
     built = Recording().built()
 
     assert built["findings"] == []
-    assert built["voice"] == {"first": 2.2, "last_ends": 48.5, "longest_silence": {"seconds": 4.0, "at": 26.0}}
+    assert built["voice"] == {
+        "first": 2.2,
+        "last_ends": 48.5,
+        "longest_silence": {"seconds": 4.0, "at": 26.0},
+        "words_timed": ["intro", "outro"],
+        "words_shared": [],
+    }
     assert built["picture"]["busiest_second"] == 60
     assert built["end"] == {"after_last_line": 11.5}
     assert built["captions"]["longest_past_voice"][0]["past"] == 3.0
@@ -110,6 +118,10 @@ def test_a_recording_with_nothing_to_look_at_has_no_findings() -> None:
         ({"chapters": [(4.0, "One"), (20.0, "Two"), (40.0, "Three")]}, "The first chapter starts at 0:04.0"),
         ({"chapters": [(0.0, "One"), (30.0, "Two")]}, "YouTube makes chapters of 3 or more; this has 2."),
         ({"chapters": [(0.0, "One"), (20.0, "Two"), (25.0, "Three"), (40.0, "Four")]}, "The chapter “Two” is 5.0 s"),
+        (
+            {"timed": {"intro": True, "outro": False}},
+            "The voice gave no word times for outro; each line's time is shared",
+        ),
     ],
     ids=[
         "quiet",
@@ -123,6 +135,7 @@ def test_a_recording_with_nothing_to_look_at_has_no_findings() -> None:
         "first chapter late",
         "two chapters",
         "short chapter",
+        "words shared",
     ],
 )
 def test_each_check_finds_what_it_is_for(change: dict[str, Any], says: str) -> None:
