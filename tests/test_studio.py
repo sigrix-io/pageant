@@ -1404,6 +1404,39 @@ def test_a_cards_points_come_up_one_at_a_time_as_its_line_says_them(tmp_path: Pa
     assert seen["none"] == []
 
 
+def test_a_cards_point_comes_up_as_the_first_word_of_its_phrase_is_said(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+    points = ["Find it", "Check it", "Buy it"]
+
+    async def run(s: Studio) -> None:
+        s.lesson.narration["learn"] = {"text": "Find it, check it, and buy it."}
+        words = [("Find", 0.0, 0.2), ("it,", 0.2, 0.3), ("check", 0.5, 0.7), ("it,", 0.7, 0.8)]
+        words += [("and", 0.8, 0.9), ("buy", 1.0, 1.1), ("it.", 1.1, 1.2)]
+        s.clips["learn"] = narrate.Clip(
+            file=tmp_path / "learn.wav", seconds=1.2, words=tuple(narrate.Word(*word) for word in words)
+        )
+        card, calls = s.card, []
+
+        async def counting(spec: Mapping[str, Any] | None, hold_ms: float = 0) -> None:
+            calls.append((s.clock(), len((spec or {}).get("points") or [])))
+            await card(spec, hold_ms)
+
+        s.card = counting  # type: ignore[method-assign]
+        start = s.clock()
+        # A phrase and a share mixed: each point as its words are said, or at its share of the line.
+        await s.tell({"title": "Buying", "points": points}, "learn", at=[0, "Check it", "buy IT"])
+        seen["calls"] = [(at - start, count) for at, count in calls]
+        with pytest.raises(ValueError, match="does not say 'sell it'"):
+            await s.tell({"title": "Buying", "points": points}, "learn", at=[0, "check", "sell it"])
+        s.card = card  # type: ignore[method-assign]
+
+    _filmed(tmp_path, run, chromium)
+
+    # The voice's lead, then each phrase's first word's own start.
+    assert [count for _at, count in seen["calls"]] == [1, 2, 3]
+    assert [at for at, _count in seen["calls"]] == pytest.approx([0.25, 0.75, 1.25], abs=1.5 / 60)
+
+
 def test_the_page_keeps_the_films_time_a_frame_at_a_time(tmp_path: Path, chromium: str | None) -> None:
     seen: dict[str, Any] = {}
     # #drifting moves 100 px a second, over and over.
