@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import subprocess
 import wave
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -51,6 +54,7 @@ class _Kokoro:
 
     def __init__(self, timings: bool = True) -> None:
         self.spoken: list[tuple[str, Any]] = []
+        self.asked: list[tuple[float, str]] = []
         self.timings = timings
 
     def get_voice_style(self, name: str) -> np.ndarray:
@@ -58,6 +62,7 @@ class _Kokoro:
 
     def create_timed(self, words: str, voice: Any, speed: float, lang: str) -> tuple[np.ndarray, int, list[_Timing]]:
         self.spoken.append((words, voice))
+        self.asked.append((speed, lang))
         found, at = [], 0.0
         for char in words:
             length = 0.02 if char == " " else 0.05
@@ -309,3 +314,155 @@ def test_more_groups_than_words_shares_the_line_by_phonemes() -> None:
 
     assert not timed
     assert [t for pair in times for t in pair] == pytest.approx([0.0, 0.5])
+
+
+class _Speaker:
+    """Another engine's voice, as a product brings one: a tone a tenth of a second a letter, each word timed."""
+
+    def __init__(self) -> None:
+        self.said: list[tuple[str, float]] = []
+
+    def identity(self, speed: float) -> str:
+        return f"tone|{speed}"
+
+    def say(self, words: str, path: Path, speed: float) -> narrate.Said:
+        self.said.append((words, speed))
+        times, at = [], 0.0
+        for word in words.split():
+            times.append((word, at, at + 0.1 * len(word) / speed))
+            at += 0.1 * (len(word) + 1) / speed
+        _wav(path, at, 24_000)
+        return narrate.Said(tuple(times), True)
+
+
+def _wav(path: Path, seconds: float, rate: int, channels: int = 1) -> None:
+    t = np.arange(round(seconds * rate)) / rate
+    tone = (np.sin(2 * np.pi * 220 * t) * 0.3 * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(channels)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(np.repeat(tone, channels).tobytes())
+
+
+class _Unloadable(_Kokoro):
+    def create_timed(self, *args: Any, **options: Any) -> Any:
+        raise AssertionError("Kokoro was asked to speak")
+
+
+def test_a_lines_speed_and_the_lessons_reach_the_voice_and_each_names_its_own_clip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    kokoro = _Kokoro()
+    voice = narrate.Voice("af_heart", lang="en-gb")
+    voice._kokoro = kokoro
+    lines = {"a": {"text": "Same words."}, "b": {"text": "Same words.", "speed": 1.3}}
+
+    clips = narrate.speak(lines, voice, speed=1.1)
+
+    assert kokoro.asked == [(1.1, "en-gb"), (1.3, "en-gb")]
+    assert clips["a"].file != clips["b"].file, "a clip is named by its speed"
+    assert clips["a"].file.stem == narrate.clip_name(voice, "Same words.", 1.1)
+    with pytest.raises(ValueError, match=r"The line 'b'\'s speed is from 0.5 to 2"):
+        narrate.speak({"b": {"text": "Too fast.", "speed": 3}}, voice)
+
+
+def test_a_line_given_a_file_plays_it_and_its_words_share_its_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    take = tmp_path / "hook.wav"
+    _wav(take, 2.0, 48_000, channels=2)  # a person's take: any rate, any channels, 16-bit
+
+    clip = narrate.speak(
+        {"hook": {"text": "Hello, I am Bailey.", "file": str(take)}}, _voice("af_heart", _Unloadable())
+    )["hook"]
+
+    assert clip.file == take and clip.seconds == pytest.approx(2.0)
+    assert not clip.timed, "its words share its time"
+    assert [w.text for w in clip.words] == ["Hello,", "I", "am", "Bailey."]
+    assert [w.start for w in clip.words] == pytest.approx([0.0, 2 * 5 / 14, 2 * 6 / 14, 2 * 8 / 14]), "by their letters"
+    assert clip.words[-1].end == pytest.approx(2.0)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="a take that is not 16-bit WAV is converted by ffmpeg")
+def test_a_take_in_another_format_is_converted_once_into_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    take = tmp_path / "hook.flac"
+    _wav(tmp_path / "source.wav", 1.5, 44_100)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(tmp_path / "source.wav"), str(take)], check=True)  # noqa: S603, S607
+
+    clip = narrate.speak({"hook": {"text": "Hello.", "file": str(take)}}, _voice("af_heart", _Unloadable()))["hook"]
+
+    assert clip.file.parent == tmp_path / "cache" / "pageant" / "takes"
+    assert clip.seconds == pytest.approx(1.5, abs=0.01)
+
+
+def test_another_engines_voice_speaks_a_lesson_by_the_protocol_and_names_its_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    speaker = _Speaker()
+    assert isinstance(speaker, narrate.Speaker)
+    lines = {"a": {"text": "Visit sigrix.io now.", "spoken": "Visit sigrix dot io now."}}
+
+    clip = narrate.speak(lines, speaker, speed=2.0)["a"]
+    again = narrate.speak(lines, speaker, speed=2.0)["a"]
+
+    assert speaker.said == [("Visit sigrix dot io now.", 2.0)], "spoken once, then played from the cache"
+    assert clip.file.stem == narrate.clip_name(speaker, "Visit sigrix dot io now.", 2.0) == again.file.stem
+    assert clip.timed and [w.text for w in clip.words] == ["Visit", "sigrix.io", "now."]
+    assert clip.words[1].start == pytest.approx(0.3) and clip.words[1].end == pytest.approx(0.95)
+
+
+def test_a_voice_that_answers_other_words_than_it_was_given_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+    class Short(_Speaker):
+        def say(self, words: str, path: Path, speed: float) -> narrate.Said:
+            said = super().say(words, path, speed)
+            return narrate.Said(said.words[:-1], True)
+
+    with pytest.raises(ValueError, match="answered 1 words for the 2"):
+        narrate.speak({"a": {"text": "Two words."}}, Short())
+
+
+@pytest.mark.parametrize(
+    ("language", "tag"),
+    [
+        ("en-us", "eng"),
+        ("en-gb", "eng"),
+        ("fr-fr", "fra"),
+        ("es", "spa"),
+        ("pt-br", "por"),
+        ("cmn", "zho"),
+        ("xx", "und"),
+    ],
+)
+def test_the_audio_tracks_tag_follows_the_lessons_language(language: str, tag: str) -> None:
+    assert narrate.track_language(language) == tag
+
+
+def test_the_narrate_command_writes_each_voices_reading_of_a_line_side_by_side(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kokoro = _Kokoro()
+    kokoro.tokenizer = SimpleNamespace(phonemize=lambda words, lang: words.lower())  # type: ignore[attr-defined]
+    monkeypatch.setattr(narrate.Voice, "kokoro", lambda self: kokoro)
+    out = tmp_path / "line.wav"
+
+    assert (
+        narrate.main(["A line.", "--voice", "af_heart", "--voice", "am_onyx", "--out", str(out), "--speed", "1.2"]) == 0
+    )
+
+    assert [voice for _, voice in kokoro.spoken] == ["af_heart", "am_onyx"]
+    assert kokoro.asked == [(1.2, "en-us")] * 2
+    assert (tmp_path / "line.af_heart.wav").is_file() and (tmp_path / "line.am_onyx.wav").is_file()
+    printed = capsys.readouterr().out
+    assert "line.af_heart.wav: af_heart" in printed and "line.am_onyx.wav: am_onyx" in printed
+    assert narrate.readings(out, ["af_heart"]) == [out], "one voice writes where it is told"

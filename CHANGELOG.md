@@ -8,6 +8,16 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- `Lesson.speed` (0.5 to 2) and `Lesson.language` (`en-us` unless it says), passed to the voice; a line's
+  own `speed` is its own. The audio track's language tag follows the lesson's (`fr-fr` is `fra`), and is
+  written whether or not the video has chapters; it was `eng` always, and only with chapters.
+- A line may name a `file`, a recording a person made, played in its place and levelled as a clip is;
+  its words share its time.
+- `narrate.Speaker`, the protocol a voice keeps: `identity(speed)` and `say(words, path, speed)`, which
+  answers a `narrate.Said`. Kokoro's `Voice` keeps it and ships; a product passes another as
+  `Lesson.voice`, and Kokoro is then never loaded.
+- `python -m pageant.narrate "line" --voice a --voice b` writes each voice's reading beside the
+  others; `--model` names another of Kokoro's model files, and `--speed` and `--lang` are passed on.
 - Each word's time in its line, from the voice itself: `narrate.Clip.words` holds every word of the line
   as written, with its start and end in the clip, kept beside the clip in `~/.cache/pageant/voice/`
   (`.words.json`). The times are Kokoro's own phoneme durations (`create_timed`); a line whose caption
@@ -231,6 +241,8 @@ described in `VERSIONING.md`.
 
 ### Changed
 
+- `narrate.Voice.say` takes a speed and returns a `narrate.Said`, and `narrate.speak` writes the words'
+  times beside the clip; `clip_name` takes the speed a line is spoken at.
 - The voice is the half-precision model file of kokoro-onnx's `model-files-v1.1` release,
   `kokoro-v1.0.fp16.onnx` (about 164 MB), which reports each phoneme's duration; the int8 file of
   `model-files-v1.0` reported none. The voices file is the same. It is not the same recording: a line

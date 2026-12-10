@@ -157,14 +157,21 @@ class Lesson:
     page: bundle.Page
     #: The title card, which is also the poster: ``kicker``, ``title`` and ``sub``.
     title: Mapping[str, str]
-    #: Every line, by key: ``text`` is the caption, and ``spoken`` what the voice says instead, if anything.
-    narration: Mapping[str, Mapping[str, str]]
+    #: Every line, by key: ``text`` is the caption, and ``spoken`` what the voice says instead, if anything;
+    #: ``speed``, the line's own speed; ``file``, a recording a person made, played in place of the voice's.
+    narration: Mapping[str, Mapping[str, Any]]
     run: Callable[[Studio], Awaitable[None]]
     #: The app the lesson films, and how to start it (``apps.py``).
     app: App
     #: Kokoro's voice by name, or a blend of several: a mapping of names to weights, ``{"am_onyx": 0.6,
-    #: "am_michael": 0.4}``, which speaks in the weighted mean of their style vectors (``narrate.py``).
-    voice: str | Mapping[str, float] = "af_heart"
+    #: "am_michael": 0.4}``, which speaks in the weighted mean of their style vectors (``narrate.py``); or
+    #: another voice, any object that keeps ``narrate.Speaker``, which Kokoro is then never loaded for.
+    voice: str | Mapping[str, float] | narrate.Speaker = "af_heart"
+    #: How fast the voice speaks, 1 being its own pace (0.5 to 2); a line's ``speed`` is its own.
+    speed: float = 1.0
+    #: The narration's language: what Kokoro speaks in (``en-us``, ``en-gb``, ``fr-fr``, ``es``, ...), and
+    #: the audio track's language tag (``eng``). Another voice keeps its own, and the tag follows this.
+    language: str = "en-us"
     color_scheme: Literal["light", "dark"] = "light"
     #: Steps before the recording starts, on the page itself (``studio.page``): what an
     #: earlier lesson showed, so this one starts where it left off.
@@ -242,8 +249,18 @@ class Lesson:
             if self.thumbnail is not None:
                 raise ValueError("A YouTube thumbnail is composed for a lesson on the landscape screen only.")
         # What the mix and the voice cannot take is refused as the lesson is made, not once it has been filmed.
-        if not isinstance(self.voice, str):
+        if isinstance(self.voice, Mapping):
             narrate.blend(self.voice)
+        elif not isinstance(self.voice, str | narrate.Speaker):
+            raise TypeError(
+                f"A lesson's voice is a Kokoro voice's name, a blend of them, or a narrate.Speaker, not {self.voice!r}."
+            )
+        narrate.check_speed(self.speed)
+        for key, line in self.narration.items():
+            if "speed" in line:
+                narrate.check_speed(line["speed"], f"The line {key!r}'s speed")
+            if line.get("file") and not Path(line["file"]).is_file():
+                raise ValueError(f"The line {key!r} names the file {line['file']}, which is not there.")
         mixdown.check_duck(self.duck)
         if not (self.music is None or callable(self.music) or isinstance(self.music, str | os.PathLike)):
             raise TypeError(
@@ -1184,13 +1201,25 @@ def _has_sound(lesson: Lesson) -> bool:
     return bool(lesson.narration) or (lesson.music is not None and lesson.music is not music.compose)
 
 
+def _speaker(lesson: Lesson) -> narrate.Speaker:
+    """The voice a lesson is spoken in: its own object, or Kokoro's voice or blend in its language."""
+
+    if isinstance(lesson.voice, str | Mapping):
+        return narrate.Voice(lesson.voice, speed=lesson.speed, lang=lesson.language)
+    return lesson.voice
+
+
 async def _capture(
     lesson: Lesson, out: Path, work: Path, chromium: str | None, *, captions_drawn: bool = True
 ) -> tuple[Studio, float]:
     """Record the lesson's frames into its work folder, and its poster into its folder ``out``; the
     studio's log of it, and how long the video is, in seconds."""
 
-    clips = narrate.speak(lesson.narration, narrate.Voice(lesson.voice), lesson.pronounce) if lesson.narration else {}
+    clips = (
+        narrate.speak(lesson.narration, _speaker(lesson), lesson.pronounce, speed=lesson.speed)
+        if lesson.narration
+        else {}
+    )
     frames = work / "frames"
     frames.mkdir()
     async with _staged(lesson, out, work, chromium, clips, frames=frames, captions_drawn=captions_drawn) as studio:
@@ -1339,15 +1368,19 @@ async def record(
     (folder / bundle.CAPTIONS).write_text(timeline.webvtt(captions), encoding="utf-8")
 
     parts = timeline.chapters(list(studio.marks), seconds)
+    chaptered: tuple[str, ...] = ()
     if parts:
         (folder / bundle.CHAPTERS).write_text(timeline.webvtt(parts), encoding="utf-8")
         (folder / bundle.YOUTUBE_CHAPTERS).write_text(timeline.youtube_chapters(parts), encoding="utf-8")
         metadata = work / "chapters.ffmeta"
         metadata.write_text(timeline.ffmetadata(_headline(lesson), parts), "utf-8")
+        chaptered = ("-i", str(metadata), "-map_metadata", "1", "-map_chapters", "1")
+    # The voice's track is tagged with the lesson's language, chapters or none.
+    language = ("-metadata:s:a:0", f"language={narrate.track_language(lesson.language)}") if lesson.narration else ()
+    if chaptered or language:
         marked = work / "marked.mp4"
-        language = ("-metadata:s:a:0", "language=eng") if lesson.narration else ()
         mixdown.ffmpeg(
-            *("-i", str(mp4), "-i", str(metadata), "-map", "0", "-map_metadata", "1", "-map_chapters", "1"),
+            *("-i", str(mp4), *chaptered[:2], "-map", "0", *chaptered[2:]),
             *("-c", "copy", *language, "-movflags", "+faststart", str(marked)),
         )
         marked.replace(mp4)
