@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import math
 import os
 import re
@@ -2429,7 +2430,9 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
 ) -> None:
     voices: list[narrate.Voice] = []
 
-    def speak(lines: Mapping[str, Mapping[str, str]], voice: narrate.Voice, pronounce: Any = None) -> dict[str, Any]:
+    def speak(
+        lines: Mapping[str, Mapping[str, str]], voice: narrate.Voice, pronounce: Any = None, **_: Any
+    ) -> dict[str, Any]:
         # Kokoro's model is not needed to see who is asked to speak, or what is done with the words.
         voices.append(voice)
         clips = {}
@@ -2467,3 +2470,82 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
     )
     assert mixes == [{"music": _score, "duck": 0.5}], "the mix is given the music and the duck the lesson names"
     assert (made["spoken"], _has_audio(Path(made["video"]))) == (1, True)
+
+
+class _Tone:
+    """A product's own voice, as ``narrate.Speaker``: a tone, each word a tenth of a second a letter."""
+
+    def __init__(self) -> None:
+        self.said: list[tuple[str, float]] = []
+
+    def identity(self, speed: float) -> str:
+        return f"tone|{speed}"
+
+    def say(self, words: str, path: Path, speed: float) -> narrate.Said:
+        self.said.append((words, speed))
+        times, at = [], 0.0
+        for word in words.split():
+            times.append((word, at, at + 0.1 * len(word) / speed))
+            at += 0.1 * (len(word) + 1) / speed
+        t = np.arange(round(at * 24_000)) / 24_000
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(24_000)
+            out.writeframes((np.sin(2 * np.pi * 220 * t) * 0.4 * 32767).astype("<i2").tobytes())
+        return narrate.Said(tuple(times), True)
+
+
+@needs_ffmpeg
+def test_a_voice_a_lesson_brings_speaks_it_in_its_language_with_kokoro_never_loaded(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The voice's cache only: XDG_CACHE_HOME is where Playwright finds its browser on Linux.
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache" / "pageant")
+
+    def never(self: narrate.Voice) -> Any:
+        raise AssertionError("Kokoro was loaded")
+
+    monkeypatch.setattr(narrate.Voice, "kokoro", never)
+    tone = _Tone()
+
+    async def run(s: Studio) -> None:
+        await s.say("intro")
+
+    staged = _lesson(
+        run=run,
+        narration={"intro": {"text": "Bonjour à tous.", "speed": 1.2}},
+        voice=tone,
+        speed=0.9,
+        language="fr-fr",
+        music=None,
+    )
+
+    made = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+
+    assert tone.said == [("Bonjour à tous.", 1.2)], "the line's own speed over the lesson's"
+    assert made["spoken"] == 1
+    probe = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-hide_banner", "-i", made["video"]],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert re.search(r"Stream #0:\d(\[0x\w+\])?\(fra\): Audio", probe.stderr), probe.stderr
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["voice"]["words_timed"] == ["intro"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "says"),
+    [
+        ({"speed": 2.5}, "A lesson's speed is from 0.5 to 2"),
+        ({"narration": {"a": {"text": "Hi.", "speed": 0.2}}}, "The line 'a''s speed is from 0.5 to 2"),
+        ({"narration": {"a": {"text": "Hi.", "file": "no/such/take.wav"}}}, "names the file no/such/take.wav"),
+        ({"voice": 7}, "A lesson's voice is a Kokoro voice's name, a blend of them, or a narrate.Speaker"),
+    ],
+    ids=["speed", "a line's speed", "a missing take", "not a voice"],
+)
+def test_a_lesson_refuses_a_voice_it_cannot_speak_in_as_it_is_made(fields: dict[str, Any], says: str) -> None:
+    with pytest.raises((ValueError, TypeError), match=re.escape(says)):
+        _lesson(**fields)

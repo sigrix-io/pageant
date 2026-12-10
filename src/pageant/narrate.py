@@ -21,6 +21,14 @@ is spoken, before anything is filmed.
 A voice is one of Kokoro's by name, or a blend of several: a mapping of names to weights, such as
 ``{"am_onyx": 0.6, "am_michael": 0.4}``, which speaks in the weighted mean of their style vectors.
 The clip's key holds the blend, so changing a weight speaks the lines again and nothing else does.
+
+**Another voice.** Kokoro is the voice that ships, and any object that keeps the :class:`Speaker`
+protocol speaks a lesson in its place: words in, a clip and each word's time out. A product brings
+one as it brings its app, by passing it as ``Lesson.voice``; a hosted voice reads its key from the
+environment itself, and nothing in this package holds one. A line may also name a ``file`` a person
+recorded, played in place of the voice's and levelled as a clip is; its words share its time.
+
+    python -m pageant.narrate "A line." --voice af_heart --voice am_onyx   # two readings, side by side
 """
 
 from __future__ import annotations
@@ -39,7 +47,7 @@ import wave
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -57,6 +65,51 @@ DIGESTS = {
 }
 #: Where each clip's spoken words and their times are kept, beside its ``.wav``.
 WORDS_SUFFIX = ".words.json"
+#: The speeds Kokoro speaks at: half as fast as it would, to twice as fast.
+SPEEDS = (0.5, 2.0)
+#: The ISO 639-2 code an audio track is tagged with, by a language tag's first part, Kokoro's among them.
+TRACK_LANGUAGES = {
+    "en": "eng", "es": "spa", "fr": "fra", "de": "deu", "it": "ita", "pt": "por", "ja": "jpn",
+    "hi": "hin", "zh": "zho", "cmn": "zho", "nl": "nld", "pl": "pol", "uk": "ukr", "ko": "kor",
+}  # fmt: skip
+
+
+def track_language(language: str) -> str:
+    """The audio track's language tag for a lesson's ``language`` (``en-us`` is ``eng``); ``und`` if unknown."""
+
+    return TRACK_LANGUAGES.get(language.lower().replace("_", "-").split("-")[0], "und")
+
+
+def check_speed(speed: float, where: str = "A lesson's speed") -> float:
+    """``speed``, or ``ValueError`` if Kokoro cannot speak at it."""
+
+    if isinstance(speed, bool) or not isinstance(speed, int | float) or not SPEEDS[0] <= speed <= SPEEDS[1]:
+        raise ValueError(f"{where} is from {SPEEDS[0]:g} to {SPEEDS[1]:g}, as Kokoro speaks, not {speed!r}.")
+    return float(speed)
+
+
+@dataclass(frozen=True)
+class Said:
+    """What a voice said: each word it was given, with its start and end in the clip, and whether those
+    times are the voice's own (``False``: the clip's time shared over the words)."""
+
+    words: tuple[tuple[str, float, float], ...]
+    timed: bool
+
+
+@runtime_checkable
+class Speaker(Protocol):
+    """A voice a lesson is spoken in. Kokoro's (:class:`Voice`) ships; a product brings another as an object.
+
+    ``identity`` names everything that changes how a line sounds at ``speed``: the engine, its model,
+    the voice and its language, so the cache keeps a clip by it and never plays one another voice
+    spoke. ``say`` writes ``words`` as a WAV file of 16-bit samples at ``path``, at ``speed``, and
+    answers each of the words (split on spaces, as given) with its time in the clip.
+    """
+
+    def identity(self, speed: float) -> str: ...
+
+    def say(self, words: str, path: Path, speed: float) -> Said: ...
 
 
 @dataclass(frozen=True)
@@ -308,7 +361,13 @@ class Voice:
     each voice in it. A blend of one voice is that voice.
     """
 
-    def __init__(self, name: str | Mapping[str, float] = "af_heart", speed: float = 1.0, lang: str = "en-us") -> None:
+    def __init__(
+        self,
+        name: str | Mapping[str, float] = "af_heart",
+        speed: float = 1.0,
+        lang: str = "en-us",
+        model: Path | None = None,
+    ) -> None:
         #: The shares of a blend of two voices or more; empty for one voice, which ``name`` is.
         self.shares: dict[str, float] = {}
         if isinstance(name, str):
@@ -321,6 +380,9 @@ class Voice:
                 self.shares = shares
                 self.name = "blend:" + json.dumps(shares, separators=(",", ":"))
         self.speed, self.lang = speed, lang
+        #: A model file of Kokoro's other than the pinned one, to hear a line in: its digest names its clips.
+        self.model = model
+        self._digest = ""
         self._kokoro: Any = None
 
     def kokoro(self) -> Any:
@@ -328,8 +390,15 @@ class Voice:
             from kokoro_onnx import Kokoro  # heavy: loaded only when a line has to be spoken
 
             folder = fetch_model(cache_folder() / "kokoro")
-            self._kokoro = Kokoro(str(folder / MODEL), str(folder / VOICES))
+            self._kokoro = Kokoro(str(self.model or folder / MODEL), str(folder / VOICES))
         return self._kokoro
+
+    def identity(self, speed: float | None = None) -> str:
+        """The model file, the voice (one voice's own name, or a blend's shares), the speed and language."""
+
+        if not self._digest:
+            self._digest = _sha256(self.model)[:16] if self.model else model_digest()
+        return f"{self._digest}|{self.name}|{self.speed if speed is None else speed}|{self.lang}"
 
     def _style_of(self, name: str) -> np.ndarray:
         try:
@@ -343,16 +412,18 @@ class Voice:
 
         return np.sum([self._style_of(name) * share for name, share in self.shares.items()], axis=0, dtype=np.float32)
 
-    def say(self, words: str, path: Path) -> list[tuple[str, float, float]]:
-        """Speak ``words`` into ``path``, and answer each word said with its start and end in the clip.
+    def say(self, words: str, path: Path, speed: float | None = None) -> Said:
+        """Speak ``words`` into ``path`` (at ``speed``, or the voice's own), and answer each word said with
+        its start and end in the clip.
 
         The times are the model's own (``create_timed``); a model file that reports none has them
-        shared out by phonemes, and the clip's words say so (``WORDS_SUFFIX`` beside it).
+        shared out by phonemes, and says so (``Said.timed``).
         """
 
         voice = self.style() if self.shares else self.name
         kokoro = self.kokoro()
-        audio, rate, timings = kokoro.create_timed(words, voice=voice, speed=self.speed, lang=self.lang)
+        speed = self.speed if speed is None else speed
+        audio, rate, timings = kokoro.create_timed(words, voice=voice, speed=speed, lang=self.lang)
         # A short fade at each end, so no clip starts or stops with a click.
         ramp = min(len(audio) // 4, int(rate * 0.012))
         if ramp:
@@ -362,12 +433,7 @@ class Voice:
         said = words.split()
         phonemes = [(str(t.phoneme), float(t.start), float(t.end)) for t in timings]
         times, timed = spoken_word_times(said, phonemes, len(audio) / rate, [self._sounds(word) for word in said])
-        record = {
-            "timed": timed and bool(phonemes),
-            "words": [[word, round(a, 3), round(b, 3)] for word, (a, b) in zip(said, times, strict=True)],
-        }
-        path.with_name(path.stem + WORDS_SUFFIX).write_text(json.dumps(record), encoding="utf-8")
-        return [(word, a, b) for word, (a, b) in zip(said, times, strict=True)]
+        return Said(tuple((word, a, b) for word, (a, b) in zip(said, times, strict=True)), timed and bool(phonemes))
 
     def _sounds(self, word: str) -> int:
         """How many phonemes the voice says for ``word``, which a line's time is shared by when it has no
@@ -388,29 +454,80 @@ def model_digest() -> str:
     return DIGESTS[MODEL][:16]
 
 
-def clip_name(voice: Voice, words: str) -> str:
-    """A clip's name in the cache: the model file, the voice (one voice's own name, or a blend's shares),
-    its speed and language, and the words it says."""
+def clip_name(voice: Speaker, words: str, speed: float | None = None) -> str:
+    """A clip's name in the cache: all that makes the voice sound as it does (``Speaker.identity``: for
+    Kokoro, the model file, the voice, its speed and language), and the words it says."""
 
-    return hashlib.sha256(f"{model_digest()}|{voice.name}|{voice.speed}|{voice.lang}|{words}".encode()).hexdigest()[:20]
+    said = voice.identity(speed) if speed is not None else voice.identity(getattr(voice, "speed", 1.0))
+    return hashlib.sha256(f"{said}|{words}".encode()).hexdigest()[:20]
+
+
+def _shared(words: Sequence[str], seconds: float) -> list[tuple[float, float]]:
+    """``seconds`` shared over ``words`` by their letters, for a clip whose voice gave no word times."""
+
+    counts = [max(1, len(_bare(word))) for word in words]
+    total, at, times = sum(counts) or 1, 0.0, []
+    for count in counts:
+        times.append((at, at + seconds * count / total))
+        at += seconds * count / total
+    return times
+
+
+def _take(file: Path) -> Path:
+    """A recording a person made, as a WAV file of 16-bit samples the mix reads: the file itself if it is
+    one, else a copy ffmpeg makes in the cache, named by its bytes."""
+
+    try:
+        with wave.open(str(file), "rb") as clip:
+            if clip.getsampwidth() == 2:
+                return file
+    except (wave.Error, EOFError):
+        pass
+    out = cache_folder() / "takes" / f"{_sha256(file)[:20]}.wav"
+    if not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        from pageant import mixdown  # ffmpeg, which only recording needs
+
+        partial = out.with_name(out.stem + ".part.wav")
+        mixdown.ffmpeg("-i", str(file), "-ac", "1", "-c:a", "pcm_s16le", str(partial))
+        partial.replace(out)
+    return out
+
+
+def _seconds(path: Path) -> float:
+    with wave.open(str(path), "rb") as clip:
+        return clip.getnframes() / clip.getframerate()
 
 
 def speak(
-    lines: Mapping[str, Mapping[str, str]], voice: Voice, pronounce: Mapping[str, str] | None = None
+    lines: Mapping[str, Mapping[str, Any]],
+    voice: Speaker,
+    pronounce: Mapping[str, str] | None = None,
+    speed: float = 1.0,
 ) -> dict[str, Clip]:
     """A clip for every line: its ``spoken`` words where it has them, else its ``text``, each word the
     lesson respells for the voice (``pronounce``, ``pronounce.py``) said as it says, with each written
-    word's time in it.
+    word's time in it; at the line's own ``speed``, else ``speed``.
 
-    Every line is matched word for written word before any is spoken, so a line whose two forms cannot
-    be matched stops the lesson naming it, before the voice is loaded.
+    A line that names a ``file`` plays that recording instead, its words sharing its time. Every
+    other line is matched word for written word before any is spoken, so a line whose two forms
+    cannot be matched stops the lesson naming it, before the voice is loaded.
     """
 
     folder = cache_folder() / "voice"
     folder.mkdir(parents=True, exist_ok=True)
     plans = {}
+    clips: dict[str, Clip] = {}
     for key, line in lines.items():
         written = line["text"].split()
+        if line.get("file"):
+            take = _take(Path(line["file"]))
+            seconds = _seconds(take)
+            times = _shared(written, seconds)
+            clips[key] = Clip(
+                take, seconds, tuple(Word(t, a, b) for t, (a, b) in zip(written, times, strict=True)), False
+            )
+            continue
         before = (line.get("spoken") or line["text"]).split()
         words = spoken(" ".join(before), pronounce or {})
         try:
@@ -419,37 +536,60 @@ def speak(
             second = align(before, words.split())
         except ValueError as unmatched:
             raise ValueError(f"The line {key!r} cannot be timed word for written word: {unmatched}") from None
-        plans[key] = (written, words, [(second[a][0], second[b - 1][1]) for a, b in first])
-    clips = {}
-    for key, (written, words, spans) in plans.items():
-        path = folder / f"{clip_name(voice, words)}.wav"
+        at = check_speed(line["speed"], f"The line {key!r}'s speed") if "speed" in line else speed
+        plans[key] = (written, words, [(second[a][0], second[b - 1][1]) for a, b in first], at)
+    for key, (written, words, spans, at) in plans.items():
+        path = folder / f"{clip_name(voice, words, at)}.wav"
         sidecar = path.with_name(path.stem + WORDS_SUFFIX)
         if not path.exists() or not sidecar.exists():
-            voice.say(words, path)
+            _keep(voice.say(words, path, at), words, sidecar)
         record = json.loads(sidecar.read_text(encoding="utf-8"))
         times = [(float(start), float(end)) for _, start, end in record["words"]]
-        with wave.open(str(path), "rb") as clip:
-            seconds = clip.getnframes() / clip.getframerate()
+        seconds = _seconds(path)
         timed_words = tuple(
             Word(text, times[first][0], times[last - 1][1]) for text, (first, last) in zip(written, spans, strict=True)
         )
         clips[key] = Clip(path, seconds, timed_words, bool(record.get("timed")))
-    return clips
+    return {key: clips[key] for key in lines}
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Speak one line, to hear it and see when the voice says each word.")
+def _keep(said: Said, words: str, sidecar: Path) -> None:
+    """Write what a voice said beside its clip, once it has answered each word it was given."""
+
+    if [word for word, _, _ in said.words] != words.split():
+        raise ValueError(f"The voice answered {len(said.words)} words for the {len(words.split())} of {words!r}.")
+    record = {"timed": said.timed, "words": [[word, round(a, 3), round(b, 3)] for word, a, b in said.words]}
+    sidecar.write_text(json.dumps(record), encoding="utf-8")
+
+
+def readings(out: Path, voices: Sequence[str]) -> list[Path]:
+    """Where each voice's reading of a line is written: ``out`` for one voice, else ``out`` named for each."""
+
+    if len(voices) == 1:
+        return [out]
+    return [out.with_name(f"{out.stem}.{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)}{out.suffix}") for name in voices]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Speak one line, to hear it and see when the voice says each word; in several voices, "
+        "each reading beside the others, to choose a product's voice."
+    )
     parser.add_argument("words")
-    parser.add_argument("--voice", default="af_heart")
+    parser.add_argument("--voice", action="append", help="a Kokoro voice; give it again for another (af_heart)")
+    parser.add_argument("--model", type=Path, help="a Kokoro model file to speak with, in place of the pinned one")
+    parser.add_argument("--speed", type=float, default=1.0)
+    parser.add_argument("--lang", default="en-us")
     parser.add_argument("--out", type=Path, default=Path("line.wav"))
-    args = parser.parse_args()
-    voice = Voice(args.voice)
-    said = voice.say(args.words, args.out)
-    with wave.open(str(args.out), "rb") as clip:
-        seconds = clip.getnframes() / clip.getframerate()
-    sys.stdout.write(f"{args.out}: {seconds:.2f} s\n{voice.phonemes(args.words)}\n")
-    for word, start, end in said:
-        sys.stdout.write(f"{start:6.2f} {end:6.2f}  {word}\n")
+    args = parser.parse_args(argv)
+    names = args.voice or ["af_heart"]
+    check_speed(args.speed, "--speed")
+    for name, path in zip(names, readings(args.out, names), strict=True):
+        voice = Voice(name, speed=args.speed, lang=args.lang, model=args.model)
+        said = voice.say(args.words, path)
+        sys.stdout.write(f"{path}: {name}, {_seconds(path):.2f} s\n{voice.phonemes(args.words)}\n")
+        for word, start, end in said.words:
+            sys.stdout.write(f"{start:6.2f} {end:6.2f}  {word}\n")
     return 0
 
 
