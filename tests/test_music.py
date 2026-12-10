@@ -14,6 +14,7 @@ The bed takes numpy, which only the record extra installs: without it these are 
 
 from __future__ import annotations
 
+import math
 import os
 import wave
 from pathlib import Path
@@ -193,3 +194,41 @@ def test_a_track_of_stereo_floats_is_taken_as_it_is() -> None:
 
     assert music.checked(track) is track
     assert music.checked(track.tolist()).shape == (480, 2), "a list of rows is an array"
+
+
+def _onsets(track: np.ndarray) -> np.ndarray:
+    """How sharply the low end (the kick and the bass) rises, every 10 ms."""
+
+    low = music.smooth(track, 150).mean(axis=1)
+    hop = music.RATE // 100
+    energy = np.sqrt(np.add.reduceat(low**2, np.arange(0, len(low), hop)))
+    return np.asarray(np.maximum(0, np.diff(energy)))
+
+
+@pytest.mark.parametrize("name", sorted(music.GROOVES))
+def test_a_lively_bed_is_the_same_on_a_second_run_and_peaks_at_minus_one_dbfs(name: str) -> None:
+    track = music.lively(12, name)
+
+    assert track.shape == (12 * music.RATE, 2)
+    assert np.array_equal(track, music.lively(12, name)), "the same length, groove and seed"
+    assert not np.array_equal(track, music.lively(12, name, seed=12)), "another seed is another take"
+    assert 20 * np.log10(np.abs(track).max()) == pytest.approx(-1.0, abs=1e-6)
+    assert np.abs(track[:48]).max() < 0.2 and np.abs(track[-48:]).max() < 0.01, "on its first beat; faded out"
+
+
+@pytest.mark.parametrize("name", sorted(music.GROOVES))
+def test_a_lively_beds_beats_are_where_its_tempo_puts_them(name: str) -> None:
+    groove = music.GROOVES[name]
+    onsets = _onsets(music.lively(16, name))
+
+    # The strongest rise in the low end near each beat is within 30 ms of it, and between beats it is quieter.
+    beats = groove.beats(15)[1:]
+    for at in beats:
+        frame = round(at * 100)
+        assert abs(int(np.argmax(onsets[frame - 5 : frame + 6])) - 5) <= 3, f"the beat at {at:.2f} s"
+    between = [
+        onsets[round((at + groove.beat / 2) * 100) - 2 : round((at + groove.beat / 2) * 100) + 3].max() for at in beats
+    ]
+    on = [onsets[round(at * 100) - 3 : round(at * 100) + 4].max() for at in beats]
+    assert np.median(on) > 2 * np.median(between), "the beat is the strongest pulse"
+    assert len(groove.beats(60)) == math.ceil(60 / groove.beat), "a beat every 60/tempo seconds from the first"

@@ -30,6 +30,11 @@ described in `VERSIONING.md`.
   phrase's first word is said.
 - The report says which lines the voice timed word by word and which had their time shared over their
   words by phonemes (`voice.words_timed`, `voice.words_shared`), and a line shared is one to look at.
+- `music.lively`: a livelier bed for a Short, synthesised as the calm one is, with a pulse (a kick on
+  every beat, hats, a clap where its groove has one, a pumping pad) and a lead that climbs through
+  each section. The same for the same length, groove and seed; peaks at -1 dBFS; its `Groove` gives
+  its tempo and first beat. Three grooves (`bright`, `drive`, `lift`) are candidates, to be chosen by
+  ear; `python -m pageant.music 20 bed.wav bright` writes one. The calm bed is unchanged.
 - Uploading to YouTube: `pageant auth youtube` signs in once and prints the settings to keep;
   `pageant publish youtube` uploads each recorded lesson of a pages file's path, then its Shorts, or one
   lesson's folder, each once, private, as a resumable upload with its `youtube.txt`, its thumbnail, its
