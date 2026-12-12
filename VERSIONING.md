@@ -37,6 +37,7 @@ its own, made in a pull request where CI's record job films the example lesson w
 ## Releasing
 
 The version lives in `src/pageant/__init__.py`, which the build reads. Date the version's
-section in `CHANGELOG.md` the day the tag goes out. A release publishes to PyPI from the tag,
-through a trusted publisher rather than a stored token; the workflow that does so arrives with
-the first release.
+section in `CHANGELOG.md` the day the tag goes out. A release publishes to PyPI from the tag
+(`.github/workflows/release.yml`), through PyPI's trusted publisher for this repository
+(workflow `release.yml`, environment `pypi`) rather than a stored token. The workflow refuses a
+tag that is not `v` and the version, or a version the changelog has not dated.

@@ -1,0 +1,35 @@
+name: Release
+
+# Publishes to PyPI from a `vX.Y.Z` tag, through PyPI's trusted publisher for this repository
+# (workflow `release.yml`, environment `pypi`), so no token is stored here. A tag pushed before
+# this file existed is published by running this workflow by hand on the tag.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: sigrix-io/actions/setup-python-project@765103f1c9d89e019dcaea72a78eed2577b30ae1 # v1.0.0
+        with:
+          python-version: "3.13"
+      - name: The tag names the version the build reads
+        shell: bash
+        run: |
+          version=$(python -c "import pageant; print(pageant.__version__)")
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] || [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::${GITHUB_REF_NAME} is not v${version}; run this on the release's tag"
+            exit 1
+          fi
+          grep -q "^## \[${version}\] - " CHANGELOG.md || { echo "::error::CHANGELOG.md dates no ${version}"; exit 1; }
+      - name: Build
+        run: python -m pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
