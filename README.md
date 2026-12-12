@@ -561,6 +561,15 @@ Kokoro's model files: each reading is written beside the others (`line.af_heart.
 python -m pageant.narrate "Install one from a zip file." --voice af_heart --voice am_onyx --speed 1.1
 ```
 
+## Where it fits
+
+Pageant is one of the open-source projects [Sigrix](https://sigrix.io) publishes. Its neighbours on the map of them:
+
+- **[Bailey](https://github.com/sigrix-io/bailey)**, the assistant the solutions sold on Sigrix are built for, whose video lessons are written as Pageant lessons and recorded with it.
+- **[sigrix.io](https://sigrix.io)**, which records its own lessons with Pageant, and whose Learn import reads the bundle `pageant record` writes, held to the schemas under `src/pageant/schemas/`, which it serves at their permanent addresses.
+
+Every project Sigrix publishes, and a map of how they connect: [sigrix.io/open-source](https://sigrix.io/open-source).
+
 ## Developing
 
 ```bash
