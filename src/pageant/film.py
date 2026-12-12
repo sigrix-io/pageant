@@ -49,7 +49,7 @@ from typing import Any
 
 from playwright.async_api import CDPSession
 
-from pageant.camera import WIDTH
+from pageant.camera import LANDSCAPE, Screen
 
 #: Frames a second.
 FPS = 60
@@ -79,8 +79,9 @@ QUALITY = 90
 #: frame, and how long, in real seconds, its answer is waited for after each.
 REPAINTS = 4
 TAKEN = 0.03
-#: A frame's pixels: the screen at the device scale the browser paints it at.
-FRAME_WIDTH, FRAME_HEIGHT = 1920, 1080
+#: The landscape screen's frame: its pixels at the device scale the browser paints it at. A film's own
+#: frame is its screen's (``Film.screen``): 2560x1440 for the YouTube cut.
+FRAME_WIDTH, FRAME_HEIGHT = LANDSCAPE.frame
 #: A pixel's colour changed where no one can see it, so the next frame has something new to paint and so
 #: a picture to give: Chromium gives none of a frame in which nothing changed.
 NUDGE = """(() => {
@@ -96,8 +97,16 @@ NUDGE = """(() => {
 })()"""
 #: How many of the frame's pixels a zoomed frame's screenshot is taken larger than the frame, right and below.
 SPARE = 3
-#: What the encoder keeps of each frame: its top-left FRAME_WIDTH x FRAME_HEIGHT (``crop``'s filter).
+#: What the encoder keeps of each frame of the landscape screen: its top-left FRAME_WIDTH x FRAME_HEIGHT
+#: (``crop``'s filter); ``crop(screen)`` for another.
 CROP = f"crop={FRAME_WIDTH}:{FRAME_HEIGHT}:0:0"
+
+
+def crop(screen: Screen) -> str:
+    """What the encoder keeps of each frame of ``screen``: its top-left, the frame's size, exact pixels."""
+
+    width, height = screen.frame
+    return f"crop={width}:{height}:0:0"
 
 
 class NoBeginFrame(RuntimeError):
@@ -139,6 +148,8 @@ class Film:
     #: what it does to the page is in the frame that is painted next, and in no frame before.
     before: Callable[[int], Awaitable[None]] | None = None
     shots: list[Shot] = field(default_factory=list)
+    #: The screen filmed: its CSS size, and the scale it is painted at, which a frame's pixels are.
+    screen: Screen = LANDSCAPE
     _base: float = field(default=0.0, init=False, repr=False)
     _tick: asyncio.Event = field(default_factory=asyncio.Event, init=False, repr=False)
     _task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
@@ -339,10 +350,10 @@ class Film:
         if shooting and self.rolling and self.clip is not None:
             # The clip's corner on the frame's own pixel grid, so Chromium's rounding of it moves
             # nothing; and the clip a few of the frame's pixels larger than the frame, as Chromium also
-            # rounds its size, sometimes down. The encoder keeps the frame's top-left FRAME_WIDTH x
-            # FRAME_HEIGHT (``CROP``): exact pixels, never resampled.
-            scale = WIDTH / self.clip["width"]
-            unit = WIDTH / FRAME_WIDTH / scale
+            # rounds its size, sometimes down. The encoder keeps the frame's top-left, the screen's frame
+            # (``crop``): exact pixels, never resampled.
+            scale = self.screen.width / self.clip["width"]
+            unit = self.screen.width / self.screen.frame[0] / scale
             spare = SPARE * unit
             clip = {
                 "x": round(self.clip["x"] / unit) * unit,
@@ -465,6 +476,7 @@ def concat(shots: list[Shot]) -> str:
 
 __all__ = [
     "CROP",
+    "crop",
     "FLAGS",
     "FPS",
     "FRAME_HEIGHT",

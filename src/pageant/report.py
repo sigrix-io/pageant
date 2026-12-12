@@ -35,7 +35,7 @@ import json
 import re
 import statistics
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -147,12 +147,14 @@ def build(
     chapters: Sequence[tuple[float, str]],
     loudness: Loudness | None = None,
     target: float | None = None,
+    timed: Mapping[str, bool] | None = None,
 ) -> dict[str, Any]:
     """The report on a recording ``seconds`` long, from its log.
 
     ``voiced`` is when the voice spoke, ``runs`` how many frames in a row each kept picture is, in
     order (the film's shots), and ``chapters`` each chapter's start and title. A ``size`` taller than
-    it is wide is a vertical video, held to a Short's rules.
+    it is wide is a vertical video, held to a Short's rules. ``timed`` is, for each spoken line by its key,
+    whether the voice timed its words (``True``) or the line's time was shared over them (``False``).
     """
 
     found: list[str] = []
@@ -205,7 +207,15 @@ def build(
         "first": round(first, 1),
         "last_ends": round(last, 1),
         "longest_silence": {"seconds": round(gaps[0][0], 1), "at": round(gaps[0][1], 1)} if gaps else None,
+        "words_timed": sorted(key for key, value in (timed or {}).items() if value),
+        "words_shared": sorted(key for key, value in (timed or {}).items() if not value),
     }
+    if report["voice"]["words_shared"]:
+        found.append(
+            "The voice gave no word times for "
+            + ", ".join(report["voice"]["words_shared"])
+            + "; each line's time is shared over its words by their sounds."
+        )
     for gap, at in gaps:
         if gap > SILENCE:
             found.append(f"Nothing is said for {gap:.1f} s from {_clock(at)}.")
@@ -298,6 +308,14 @@ def markdown(report: dict[str, Any], title: str) -> str:
             else "one line, or none",
         )
     )
+    voice = report["voice"]
+    if voice.get("words_timed") or voice.get("words_shared"):
+        rows.append(
+            (
+                "Word times",
+                f"{len(voice['words_timed'])} lines timed by the voice, {len(voice['words_shared'])} shared",
+            )
+        )
     picture = report["picture"]
     rows.append(
         (

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import math
 import os
 import re
@@ -1404,6 +1405,39 @@ def test_a_cards_points_come_up_one_at_a_time_as_its_line_says_them(tmp_path: Pa
     assert seen["none"] == []
 
 
+def test_a_cards_point_comes_up_as_the_first_word_of_its_phrase_is_said(tmp_path: Path, chromium: str | None) -> None:
+    seen: dict[str, Any] = {}
+    points = ["Find it", "Check it", "Buy it"]
+
+    async def run(s: Studio) -> None:
+        s.lesson.narration["learn"] = {"text": "Find it, check it, and buy it."}
+        words = [("Find", 0.0, 0.2), ("it,", 0.2, 0.3), ("check", 0.5, 0.7), ("it,", 0.7, 0.8)]
+        words += [("and", 0.8, 0.9), ("buy", 1.0, 1.1), ("it.", 1.1, 1.2)]
+        s.clips["learn"] = narrate.Clip(
+            file=tmp_path / "learn.wav", seconds=1.2, words=tuple(narrate.Word(*word) for word in words)
+        )
+        card, calls = s.card, []
+
+        async def counting(spec: Mapping[str, Any] | None, hold_ms: float = 0) -> None:
+            calls.append((s.clock(), len((spec or {}).get("points") or [])))
+            await card(spec, hold_ms)
+
+        s.card = counting  # type: ignore[method-assign]
+        start = s.clock()
+        # A phrase and a share mixed: each point as its words are said, or at its share of the line.
+        await s.tell({"title": "Buying", "points": points}, "learn", at=[0, "Check it", "buy IT"])
+        seen["calls"] = [(at - start, count) for at, count in calls]
+        with pytest.raises(ValueError, match="does not say 'sell it'"):
+            await s.tell({"title": "Buying", "points": points}, "learn", at=[0, "check", "sell it"])
+        s.card = card  # type: ignore[method-assign]
+
+    _filmed(tmp_path, run, chromium)
+
+    # The voice's lead, then each phrase's first word's own start.
+    assert [count for _at, count in seen["calls"]] == [1, 2, 3]
+    assert [at for at, _count in seen["calls"]] == pytest.approx([0.25, 0.75, 1.25], abs=1.5 / 60)
+
+
 def test_the_page_keeps_the_films_time_a_frame_at_a_time(tmp_path: Path, chromium: str | None) -> None:
     seen: dict[str, Any] = {}
     # #drifting moves 100 px a second, over and over.
@@ -1506,7 +1540,10 @@ def test_the_camera_frames_a_spotlight_and_comes_back_when_it_lifts_or_the_point
     assert seen["after the pointer left"] is None, "out to the whole screen before going to the cart"
 
 
-def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(tmp_path: Path, chromium: str | None) -> None:
+@pytest.mark.parametrize("screen", [camera.LANDSCAPE, camera.YOUTUBE], ids=["1080p", "the YouTube cut's 1440p"])
+def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(
+    tmp_path: Path, chromium: str | None, screen: camera.Screen
+) -> None:
     async def run(s: Studio) -> None:
         home = s.page.url
         await s.card(None)
@@ -1517,13 +1554,14 @@ def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(tmp_path:
         await s.spot(s.page.locator("#cart"), zoom=2.0)
         await s.film.seconds(camera.MOVE_SECONDS + 0.3)
 
-    shots = _filmed(tmp_path, run, chromium, zoom=2.0)
+    shots = _filmed(tmp_path, run, chromium, zoom=2.0, screen=screen)
 
     assert max(shot.frames for shot in shots) >= 30, "a still screen is one file, held"
     sizes = {_jpeg_size(shot.file.read_bytes()) for shot in shots}
-    # Whole frames exactly 1920x1080; zoomed ones a few pixels over, which the encoder crops off.
-    assert (1920, 1080) in sizes
-    assert all(1920 <= w <= 1920 + film.SPARE + 1 and 1080 <= h <= 1080 + film.SPARE + 1 for w, h in sizes), sizes
+    # Whole frames exactly the screen's; zoomed ones a few pixels over, which the encoder crops off.
+    width, height = screen.frame
+    assert (width, height) in sizes
+    assert all(width <= w <= width + film.SPARE + 1 and height <= h <= height + film.SPARE + 1 for w, h in sizes), sizes
     assert len(sizes) > 1, "some frames zoomed"
     assert sum(shot.frames for shot in shots) >= 40 + camera.frames_for(camera.MOVE_SECONDS, studio.FPS)
 
@@ -2396,7 +2434,9 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
 ) -> None:
     voices: list[narrate.Voice] = []
 
-    def speak(lines: Mapping[str, Mapping[str, str]], voice: narrate.Voice, pronounce: Any = None) -> dict[str, Any]:
+    def speak(
+        lines: Mapping[str, Mapping[str, str]], voice: narrate.Voice, pronounce: Any = None, **_: Any
+    ) -> dict[str, Any]:
         # Kokoro's model is not needed to see who is asked to speak, or what is done with the words.
         voices.append(voice)
         clips = {}
@@ -2434,3 +2474,145 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
     )
     assert mixes == [{"music": _score, "duck": 0.5}], "the mix is given the music and the duck the lesson names"
     assert (made["spoken"], _has_audio(Path(made["video"]))) == (1, True)
+
+
+def _video_size(video: Path) -> tuple[int, int, str]:
+    """``video``'s frame size and frame rate, as ffmpeg reads them."""
+
+    done = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-hide_banner", "-i", str(video)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found = re.search(r"Video: .*?, (\d+)x(\d+)[ ,].*?, (\d+(?:\.\d+)?) fps", done.stderr)
+    assert found, done.stderr
+    return int(found[1]), int(found[2]), found[3]
+
+
+@needs_ffmpeg
+def test_the_youtube_cut_is_1440p_and_the_lessons_own_recording_1080p(tmp_path: Path, chromium: str | None) -> None:
+    async def run(s: Studio) -> None:
+        await s.card(None)
+        await s.page.goto(s.page.url + "bar")
+        await s.arrive("**/bar")
+        await s.spot(s.page.locator("#cart"), zoom=2.0)
+        await s.film.seconds(camera.MOVE_SECONDS + 0.2)
+
+    staged = _lesson(run=run, zoom=2.0, music=None)
+
+    own = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+    cut = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium, youtube=True))
+
+    assert _video_size(Path(own["video"])) == (1920, 1080, "60")
+    assert _video_size(Path(cut["video"])) == (2560, 1440, "60")
+    assert Path(cut["video"]).parent.parent.name == "youtube"
+    quality = json.loads((Path(cut["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["size"] == "2560x1440"
+
+
+def test_a_screen_painted_at_another_scale_is_still_the_landscape_screen() -> None:
+    assert camera.YOUTUBE.landscape and camera.LANDSCAPE.landscape and not camera.PHONE.landscape
+    assert camera.YOUTUBE.frame == (2560, 1440)
+    assert film.crop(camera.YOUTUBE) == "crop=2560:1440:0:0" and film.crop(camera.LANDSCAPE) == film.CROP
+    # A lesson filmed on it may zoom, and have a thumbnail, as one on the landscape screen may.
+    _lesson(screen=camera.YOUTUBE, zoom=2.0, thumbnail={"title": "A *film*"})
+
+
+@needs_ffmpeg
+def test_a_thumbnail_is_kept_in_the_best_quality_within_youtubes_limit(tmp_path: Path) -> None:
+    drawn = tmp_path / "thumbnail.png"
+    noise = np.random.default_rng(1).integers(0, 255, (360, 640, 3), dtype=np.uint8)
+    subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-i", "-", str(drawn)],  # noqa: S607
+        input=noise.tobytes(),
+        check=True,
+    )
+    out = tmp_path / "thumbnail.jpg"
+
+    studio.keep_thumbnail(drawn, out, most=10**9)
+    best = out.stat().st_size
+    studio.keep_thumbnail(drawn, out, most=best // 2)
+
+    assert out.stat().st_size <= best // 2 < best, "a lesser quality, as far as the limit takes it"
+    with pytest.raises(RuntimeError, match="over 1,000 bytes at every quality"):
+        studio.keep_thumbnail(drawn, out, most=1000)
+
+
+class _Tone:
+    """A product's own voice, as ``narrate.Speaker``: a tone, each word a tenth of a second a letter."""
+
+    def __init__(self) -> None:
+        self.said: list[tuple[str, float]] = []
+
+    def identity(self, speed: float) -> str:
+        return f"tone|{speed}"
+
+    def say(self, words: str, path: Path, speed: float) -> narrate.Said:
+        self.said.append((words, speed))
+        times, at = [], 0.0
+        for word in words.split():
+            times.append((word, at, at + 0.1 * len(word) / speed))
+            at += 0.1 * (len(word) + 1) / speed
+        t = np.arange(round(at * 24_000)) / 24_000
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(24_000)
+            out.writeframes((np.sin(2 * np.pi * 220 * t) * 0.4 * 32767).astype("<i2").tobytes())
+        return narrate.Said(tuple(times), True)
+
+
+@needs_ffmpeg
+def test_a_voice_a_lesson_brings_speaks_it_in_its_language_with_kokoro_never_loaded(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The voice's cache only: XDG_CACHE_HOME is where Playwright finds its browser on Linux.
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache" / "pageant")
+
+    def never(self: narrate.Voice) -> Any:
+        raise AssertionError("Kokoro was loaded")
+
+    monkeypatch.setattr(narrate.Voice, "kokoro", never)
+    tone = _Tone()
+
+    async def run(s: Studio) -> None:
+        await s.say("intro")
+
+    staged = _lesson(
+        run=run,
+        narration={"intro": {"text": "Bonjour à tous.", "speed": 1.2}},
+        voice=tone,
+        speed=0.9,
+        language="fr-fr",
+        music=None,
+    )
+
+    made = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+
+    assert tone.said == [("Bonjour à tous.", 1.2)], "the line's own speed over the lesson's"
+    assert made["spoken"] == 1
+    probe = subprocess.run(  # noqa: S603 -- ffmpeg, with arguments this test spells
+        ["ffmpeg", "-hide_banner", "-i", made["video"]],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert re.search(r"Stream #0:\d(\[0x\w+\])?\(fra\): Audio", probe.stderr), probe.stderr
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["voice"]["words_timed"] == ["intro"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "says"),
+    [
+        ({"speed": 2.5}, "A lesson's speed is from 0.5 to 2"),
+        ({"narration": {"a": {"text": "Hi.", "speed": 0.2}}}, "The line 'a''s speed is from 0.5 to 2"),
+        ({"narration": {"a": {"text": "Hi.", "file": "no/such/take.wav"}}}, "names the file no/such/take.wav"),
+        ({"voice": 7}, "A lesson's voice is a Kokoro voice's name, a blend of them, or a narrate.Speaker"),
+    ],
+    ids=["speed", "a line's speed", "a missing take", "not a voice"],
+)
+def test_a_lesson_refuses_a_voice_it_cannot_speak_in_as_it_is_made(fields: dict[str, Any], says: str) -> None:
+    with pytest.raises((ValueError, TypeError), match=re.escape(says)):
+        _lesson(**fields)
