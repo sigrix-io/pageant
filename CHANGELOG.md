@@ -6,6 +6,8 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
 
 - `Lesson.speed` (0.5 to 2) and `Lesson.language` (`en-us` unless it says), passed to the voice; a line's
