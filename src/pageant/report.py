@@ -119,6 +119,53 @@ def measure_loudness(video: Path) -> Loudness:
     return loudness_of(done.stderr)
 
 
+#: The most seconds there may be between two keyframes of the video (``studio.KEYFRAMES``).
+KEYFRAME_GAP = 2.0
+
+
+def picture_of(stream: Mapping[str, Any], packets: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The finished video's colour tags, level and keyframe spacing, from ffprobe's JSON.
+
+    ``stream`` is the video stream's fields (``color_space``, ``color_primaries``, ``color_transfer``,
+    ``color_range``, ``profile``, ``level``) and ``packets`` the video's packets (``pts_time``, ``flags``):
+    a packet whose flags hold ``K`` is a keyframe. A tag the file does not carry reads ``unknown``.
+    """
+
+    level = int(stream.get("level") or 0)
+    keys = sorted(float(packet["pts_time"]) for packet in packets if "K" in str(packet.get("flags", "")))
+    gaps = [after - before for before, after in zip(keys, keys[1:], strict=False)]
+    return {
+        "color_space": stream.get("color_space") or "unknown",
+        "color_primaries": stream.get("color_primaries") or "unknown",
+        "color_transfer": stream.get("color_transfer") or "unknown",
+        "color_range": stream.get("color_range") or "unknown",
+        "profile": stream.get("profile") or "unknown",
+        "level": f"{level // 10}.{level % 10}" if level else "unknown",
+        "keyframes": len(keys),
+        "longest_keyframe_gap": round(max(gaps), 2) if gaps else 0.0,
+    }
+
+
+def measure_picture(video: Path) -> dict[str, Any]:
+    """The finished video's colour tags, level and keyframe spacing, as ffprobe reads them."""
+
+    def probe(*arguments: str) -> Any:
+        done = subprocess.run(  # noqa: S603 -- ffprobe, with arguments this module spells
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", *arguments, "-of", "json", str(video)],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            raise RuntimeError(f"ffprobe could not read {video}: {done.stderr.strip()[-400:]}")
+        return json.loads(done.stdout)
+
+    fields = "color_space,color_primaries,color_transfer,color_range,profile,level"
+    stream = probe("-show_entries", f"stream={fields}")["streams"][0]
+    packets = probe("-show_entries", "packet=pts_time,flags")["packets"]
+    return picture_of(stream, packets)
+
+
 def _clock(seconds: float) -> str:
     """A time in the video to the tenth of a second: ``1:32.8``."""
 
@@ -154,6 +201,7 @@ def build(
     loudness: Loudness | None = None,
     target: float | None = None,
     timed: Mapping[str, bool] | None = None,
+    encoding: Mapping[str, Any] | None = None,
     cues: Sequence[timeline.Cue] = (),
 ) -> dict[str, Any]:
     """The report on a recording ``seconds`` long, from its log.
@@ -163,6 +211,7 @@ def build(
     it is wide is a vertical video, held to a Short's rules. ``cues`` are the captions file's, which the report
     names the longest of and the fastest of in characters a second. ``timed`` is, for each spoken line by its key,
     whether the voice timed its words (``True``) or the line's time was shared over them (``False``).
+    ``encoding`` is what ``measure_picture`` read of the finished file.
     """
 
     found: list[str] = []
@@ -184,6 +233,21 @@ def build(
             )
         if loudness.true_peak > TRUE_PEAK_MAX:
             found.append(f"The mix's true peak is {loudness.true_peak:g} dBTP, over {TRUE_PEAK_MAX:g}.")
+
+    if encoding is not None:
+        report["encoding"] = dict(encoding)
+        tags = [encoding[key] for key in ("color_space", "color_primaries", "color_transfer")]
+        if tags != ["bt709"] * 3 or encoding["color_range"] != "tv":
+            found.append(
+                "The video's colour is tagged "
+                f"{'/'.join(map(str, tags))}, {encoding['color_range']} range, not bt709 in tv range: "
+                "a player that reads the tags and one that does not will show different colours."
+            )
+        if encoding["longest_keyframe_gap"] > KEYFRAME_GAP:
+            found.append(
+                f"The video has {encoding['longest_keyframe_gap']:g} s between two keyframes, over {KEYFRAME_GAP:g}: "
+                "a player seeks to the one before."
+            )
 
     past = sorted(
         ((line.end - line.start - line.spoken, line) for line in lines if line.spoken > 0), key=lambda pair: -pair[0]
@@ -342,6 +406,16 @@ def markdown(report: dict[str, Any], title: str) -> str:
             (
                 "Word times",
                 f"{len(voice['words_timed'])} lines timed by the voice, {len(voice['words_shared'])} shared",
+            )
+        )
+    encoding = report.get("encoding")
+    if encoding:
+        rows.append(
+            (
+                "Encoding",
+                f"{encoding['color_space']}/{encoding['color_primaries']}/{encoding['color_transfer']}, "
+                f"{encoding['color_range']} range; {encoding['profile']} level {encoding['level']}; "
+                f"keyframes {encoding['keyframes']}, at most {encoding['longest_keyframe_gap']:g} s apart",
             )
         )
     picture = report["picture"]
