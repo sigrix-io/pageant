@@ -8,6 +8,15 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- Pageant's own typeface: the overlay's captions, label and cards, the title card, the thumbnail and the terminal
+  are set in Inter and JetBrains Mono (SIL Open Font License 1.1, subsets of the variable files, 114 KB in all,
+  named in `NOTICE`) that the wheel carries, not in what the recording machine has installed. The studio adds
+  them to every document and frame a lesson loads, before its first frame, as `FontFace`s made from their bytes
+  under the families `Pageant Sans` and `Pageant Mono`: the app's own CSP stays on, its own text is untouched,
+  and no font is fetched. The thumbnail no longer asks Google Fonts for Inter.
+
+### Added
+
 - `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
   over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
   cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`

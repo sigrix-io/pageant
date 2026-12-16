@@ -31,7 +31,8 @@
   const shown = { label: null, corner: "top-right", caption: null, card: null, pointer: true, at: null };
   let target = null, pad = 8, drawnHere = false, movedHere = false;
   const UPRIGHT = innerHeight > innerWidth;
-  const FONT = "Inter, system-ui, sans-serif";
+  // Pageant's own face (``typeface.py``), added to the document's font set before this runs; a stand-in only if not.
+  const FONT = '"Pageant Sans", Inter, system-ui, sans-serif';
   // How each part is laid out on a computer's screen, and on a phone's.
   const LOOK = UPRIGHT ? {
     edge: "12px",
