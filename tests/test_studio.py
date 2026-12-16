@@ -2652,6 +2652,31 @@ def test_a_voice_a_lesson_brings_speaks_it_in_its_language_with_kokoro_never_loa
     assert quality["voice"]["words_timed"] == ["intro"]
 
 
+@needs_ffmpeg
+def test_a_long_spoken_line_is_cut_to_the_phrase_in_captions_vtt_each_cue_timed_by_its_words(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache" / "pageant")
+    line = "Sigrix is a marketplace for AI work: prompts, assistants, agents and more. You list what you built, and buyers pay for it."
+
+    async def run(s: Studio) -> None:
+        await s.say("long")
+
+    staged = _lesson(run=run, narration={"long": {"text": line}}, voice=_Tone(), music=None)
+    made = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+
+    written = (Path(made["bundle"]) / "captions.vtt").read_text(encoding="utf-8")
+    cues = [block.strip().split("\n")[2:] for block in written.split("\n\n")[1:] if block.strip()]
+    assert len(cues) == 2
+    assert all(len(row) <= 42 for cue in cues for row in cue) and all(len(cue) <= 2 for cue in cues)
+    assert " ".join(row for cue in cues for row in cue) == line
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["captions"]["longest_cue"]["characters"] <= 84
+    assert quality["captions"]["fastest_cue"]["characters_a_second"] > 0
+    first, second = (block.split("\n")[1] for block in written.split("\n\n")[1:3])
+    assert first.split(" --> ")[1] == second.split(" --> ")[0], "a cue ends as the next starts"
+
+
 @pytest.mark.parametrize(
     ("fields", "says"),
     [

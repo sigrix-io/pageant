@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from pageant import report
+from pageant import report, timeline
 
 #: ffmpeg's ``ebur128=peak=true`` summary, as it ends its report.
 SUMMARY = """[Parsed_ebur128_0 @ 0x5586] Summary:
@@ -214,6 +214,18 @@ def test_the_report_is_written_as_json_and_as_a_table_with_what_to_look_at(tmp_p
     text = report.markdown(loud, "Loud")
     assert "- The mix is -12 LUFS, not within 1 LU of -14." in text
     assert "- The mix's true peak is -0.5 dBTP, over -1." in text
+
+
+def test_the_report_names_the_longest_cue_and_the_fastest_in_characters_a_second() -> None:
+    cues = [
+        timeline.Cue(1.0, 4.0, "Create the draft."),
+        timeline.Cue(5.0, 6.0, "Sigrix is a marketplace for AI work:\nprompts, assistants, agents and more."),
+    ]
+    built = report.build(seconds=60, fps=60, size=(1920, 1080), lines=[], voiced=[], runs=[1], chapters=[], cues=cues)
+
+    assert built["captions"]["longest_cue"] == {"at": 5.0, "characters": 74, "text": " ".join(cues[1].text.split())}
+    assert built["captions"]["fastest_cue"]["characters_a_second"] == 74.0
+    assert "the longest cue 74 characters" in report.markdown(built, "x")
 
 
 def test_the_report_says_how_far_under_the_voice_the_music_sat() -> None:

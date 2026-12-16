@@ -326,6 +326,17 @@ class _Caption:
     end: float | None = None
     #: How long its voice took with the lead before it and the breath after; 0 for a line not spoken.
     spoken: float = 0.0
+    #: Each word of its text and when its voice says it (``timeline.Cue.words``); none for a line not spoken.
+    words: tuple[tuple[str, float, float], ...] = ()
+
+
+def _said(text: str, clip: narrate.Clip, start: float) -> tuple[tuple[str, float, float], ...]:
+    """The words of ``text`` with the times its ``clip``, which begins at ``start``, says them; none where
+    the clip holds a different number of words."""
+
+    if len(clip.words) != len(text.split()):
+        return ()
+    return tuple((word.text, start + word.start, start + word.end) for word in clip.words)
 
 
 def _middle(box: FloatRect | None) -> tuple[float, float] | None:
@@ -712,7 +723,8 @@ class Studio:
             raise ValueError(f"tell({key!r}): {len(points)} points, but {len(shares)} shares of the line in at")
         await self._voice_free()
         start = self.clock() + VOICE_LEAD
-        self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, self.lesson.narration[key]["text"]))
+        text = self.lesson.narration[key]["text"]
+        self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, _said(text, clip, start)))
         length = self._speak(clip)
         shown = 0.0
         for count, share in enumerate(shares, start=1):
@@ -789,6 +801,8 @@ class Studio:
             await self._voice_free()
         self._close_caption()
         caption = _Caption(self.clock(), text)
+        if clip:
+            caption.words = _said(text, clip, self.clock() + VOICE_LEAD)
         self.captions.append(caption)
         self._caption = text
         await self._show()
@@ -804,7 +818,8 @@ class Studio:
         if clip:
             await self._voice_free()
             start = self.clock() + VOICE_LEAD
-            self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, self.lesson.narration[key]["text"]))
+            text = self.lesson.narration[key]["text"]
+            self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, _said(text, clip, start)))
             await self._wait(self._speak(clip))
         await self.sleep(extra_ms)
 
@@ -1379,10 +1394,12 @@ async def record(
         )
 
     captions = [
-        timeline.Cue(caption.start, stopped if caption.end is None else caption.end, caption.text)
+        timeline.Cue(caption.start, stopped if caption.end is None else caption.end, caption.text, caption.words)
         for caption in studio.captions
     ]
     captions += list(studio.spoken_only)
+    # Cut to the phrase, a cue at most two lines of 42 characters (``timeline.phrases``).
+    captions = [phrase for cue in captions for phrase in timeline.phrases(cue)]
     (folder / bundle.CAPTIONS).write_text(timeline.webvtt(captions), encoding="utf-8")
 
     parts = timeline.chapters(list(studio.marks), seconds)
@@ -1418,6 +1435,7 @@ async def record(
         target=level if sound else None,
         music=({"level": lesson.music_level, **bed._asdict()} if bed is not None else None),
         timed={key: clip.timed for key, clip in studio.clips.items()},
+        cues=captions,
     )
     report.write(folder, quality, _headline(lesson))
     bundle.write_page(lesson.page, folder)
