@@ -6,6 +6,16 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- `captions.vtt` is cut to the phrase: no cue is over two lines of 42 characters. `timeline.cut` cuts a spoken
+  line at a sentence's end, then a comma, colon or semicolon, then the gap nearest the middle, and not after
+  "a", "the", "to" or "of" where another cut is as good; `timeline.phrases` times each cue by its words (it starts
+  as its first word is said, and ends as the next starts or a breath after its last word), or by its share of
+  the characters where a line has no word times. The captions drawn into the picture are unchanged.
+- The report names the longest cue and the fastest in characters a second (`captions.longest_cue`,
+  `captions.fastest_cue`).
+
 ### Added
 
 - Pageant's own typeface: the overlay's captions, label and cards, the title card, the thumbnail and the terminal
@@ -23,6 +33,13 @@ described in `VERSIONING.md`.
   lists every candidate with the one taken, a person can name another by id, and a plan can require every
   clip to be named. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's
   limit stops the run and says when it lifts; `credits.json` names every clip's source, page and maker.
+
+### Changed
+
+- Each recording is mixed for where it plays: the YouTube cut and a vertical video to -14 LUFS, what
+  YouTube plays every video at, and a lesson's own recording on a computer's screen to -16. `Lesson.loudness`
+  is `None` unless the lesson sets it, and a number it sets is used for every recording it makes, as before.
+  A lesson that left `loudness` alone now has its YouTube cut and its Shorts 2 dB louder than they were.
 
 ## [0.1.0] - 2026-12-12
 

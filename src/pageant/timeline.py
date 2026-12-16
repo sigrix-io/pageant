@@ -5,11 +5,30 @@ Pure functions, so the rules they hold are tested without a browser (``tests/tes
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 #: YouTube shows a video's chapters only when the first starts at 0:00 and none is shorter than this.
 SHORTEST_CHAPTER = 10.0
+
+#: The longest a line of a caption is, in characters, and the most lines a cue has: what a viewer reads
+#: in one look, and what a player's caption box holds without covering the picture.
+LINE_LENGTH = 42
+LINES = 2
+#: The breath a cue stays up after its last word is said, when nothing follows it at once.
+BREATH = 0.3
+#: A cut that leaves a piece shorter than this is made only when no other will do.
+SHORTEST_PIECE = 10
+#: What a cut after a word that cannot end a cue costs, in characters of imbalance between the pieces.
+WEAK_END = 12
+#: Words a cue does not end on where another cut is as good.
+_WEAK_ENDS = frozenset(
+    "a an the to of in on at for from with by and or but as is are was were be that this its your their".split()
+)
+_ABBREVIATIONS = frozenset({"e.g.", "i.e.", "etc.", "vs.", "mr.", "mrs.", "ms.", "dr.", "st.", "no."})
+_SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*$")
+_CLAUSE_END = re.compile(r"[,;:–—][\"'”’)\]]*$")
 
 
 @dataclass(frozen=True)
@@ -19,6 +38,9 @@ class Cue:
     start: float
     end: float
     text: str
+    #: What a spoken line's words are and when each is said, as ``(word, start, end)`` in the video's
+    #: seconds; one for each word of ``text`` (split on spaces), or none where the times are not known.
+    words: tuple[tuple[str, float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,6 +73,109 @@ def webvtt(cues: Iterable[Cue]) -> str:
     for number, cue in enumerate(sorted(cues, key=lambda cue: cue.start), start=1):
         lines += [str(number), f"{vtt_time(cue.start)} --> {vtt_time(cue.end)}", cue.text, ""]
     return "\n".join(lines)
+
+
+def _fits(words: Sequence[str]) -> bool:
+    """Whether the words are one line of ``LINE_LENGTH`` characters, or two."""
+
+    return len(" ".join(words)) <= LINE_LENGTH or _wrapped(words) is not None
+
+
+def _wrapped(words: Sequence[str]) -> str | None:
+    """The words as at most ``LINES`` lines of ``LINE_LENGTH`` characters, the longest as short as it
+    can be; ``None`` where they do not fit."""
+
+    text = " ".join(words)
+    if len(text) <= LINE_LENGTH:
+        return text
+    best: tuple[int, int] | None = None
+    for at in range(1, len(words)):
+        top, bottom = len(" ".join(words[:at])), len(" ".join(words[at:]))
+        if max(top, bottom) <= LINE_LENGTH and (best is None or max(top, bottom) < best[0]):
+            best = (max(top, bottom), at)
+    return None if best is None else " ".join(words[: best[1]]) + "\n" + " ".join(words[best[1] :])
+
+
+def _cut_at(words: Sequence[str]) -> int:
+    """Where to cut words that do not fit a cue: after the word at this index, as the first of
+    ``cut``'s three tiers that has a place: a sentence's end, a comma, colon or semicolon, then
+    the gap nearest the middle. In a tier the cut nearest the middle wins."""
+
+    total = len(" ".join(words))
+    places = range(len(words) - 1)
+
+    def lean(at: int) -> int:
+        return abs(len(" ".join(words[: at + 1])) - len(" ".join(words[at + 1 :])))
+
+    def whole(at: int) -> bool:
+        return min(len(" ".join(words[: at + 1])), len(" ".join(words[at + 1 :]))) >= min(SHORTEST_PIECE, total // 4)
+
+    ends = [at for at in places if _SENTENCE_END.search(words[at]) and words[at].lower() not in _ABBREVIATIONS]
+    clauses = [at for at in places if _CLAUSE_END.search(words[at])]
+    for tier in (ends, clauses):
+        fitting = [at for at in tier if whole(at)]
+        if fitting:
+            return min(fitting, key=lean)
+    return min(places, key=lambda at: lean(at) + (WEAK_END if words[at].lower().strip(",;:") in _WEAK_ENDS else 0))
+
+
+def cut(text: str) -> list[str]:
+    """A spoken line as the cues that show it: each at most ``LINES`` lines of ``LINE_LENGTH`` characters.
+
+    A line that fits is one cue. Otherwise it is cut at a sentence's end first, then at a comma, a colon
+    or a semicolon, then between the two words nearest the middle, and each piece is cut again while it
+    does not fit; a cue does not end on "a", "the", "to" or "of" where another cut is as good. A cue of
+    two lines has a new line between them. The cues, their new lines read as spaces, are the line's words
+    once each, in order.
+    """
+
+    words = text.split()
+    if not words:
+        return []
+    if len(words) == 1:
+        return words
+    if _fits(words):
+        return [_wrapped(words) or ""]
+    at = _cut_at(words)
+    return cut(" ".join(words[: at + 1])) + cut(" ".join(words[at + 1 :]))
+
+
+def phrases(cue: Cue, breath: float = BREATH) -> list[Cue]:
+    """``cue``, cut to the phrase (``cut``), each part timed to its words.
+
+    A part starts as its first word is said, and ends as the next starts, or a ``breath`` after its last
+    word, and no later than the cue ends; the first starts with the cue. A cue with no word times shares
+    its time over the parts by their characters.
+    """
+
+    texts = cut(cue.text)
+    if len(texts) <= 1 and not cue.words:
+        return [Cue(cue.start, cue.end, texts[0] if texts else cue.text)]
+    sizes = [len(text.split()) for text in texts]
+    timed = len(cue.words) == sum(sizes)
+    if not timed and len(texts) <= 1:
+        return [Cue(cue.start, cue.end, texts[0] if texts else cue.text)]
+    starts: list[float] = []
+    ends: list[float] = []
+    if timed:
+        first = 0
+        for index, count in enumerate(sizes):
+            last = first + count - 1
+            starts.append(cue.start if index == 0 else cue.words[first][1])
+            ends.append(min(cue.end, cue.words[last][2] + breath))
+            first += count
+    else:
+        weights = [len(text.replace("\n", " ")) for text in texts]
+        at = cue.start
+        for weight in weights:
+            starts.append(at)
+            at += (cue.end - cue.start) * weight / sum(weights)
+            ends.append(at)
+    parts = []
+    for index, text in enumerate(texts):
+        stop = starts[index + 1] if index + 1 < len(texts) else ends[index]
+        parts.append(Cue(starts[index], max(stop, starts[index]), text))
+    return parts
 
 
 def chapters(marks: Sequence[Mark], seconds: float, shortest: float = SHORTEST_CHAPTER) -> list[Cue]:
