@@ -5,14 +5,13 @@
   front of the frame's corner, composed on a page of Pageant's own once the film has stopped rolling,
   and kept as the YouTube cut's thumbnail.jpg. A thumbnail is seen small, beside others, so its words are few and
   large and its picture is the moment the lesson chose (Studio.thumbnail), zoomed where the camera was.
-  The words are set in Inter, which the page asks Google Fonts for: a lesson that routes its fonts
-  serves them, and a system face stands in where nothing answers.
+  The words are set in Pageant Sans (Inter), which the studio adds to every document it films (typeface.py):
+  the page asks the network for nothing.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Thumbnail</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&display=block">
   <style>
     :root { color-scheme: dark; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -20,7 +19,7 @@
       position: relative;
       background: radial-gradient(1100px 760px at 28% 42%, #272d4c, #0d0f17 72%);
       color: #fff;
-      font-family: Inter, system-ui, sans-serif;
+      font-family: "Pageant Sans", Inter, system-ui, sans-serif;
     }
     .shot {
       position: absolute;
@@ -56,17 +55,17 @@
       justify-content: center;
       gap: 20px;
     }
-    .brand { display: flex; align-items: center; gap: 16px; font: 700 30px/1 Inter, system-ui, sans-serif; }
+    .brand { display: flex; align-items: center; gap: 16px; font: 700 30px/1 "Pageant Sans", Inter, system-ui, sans-serif; }
     .brand img { width: 60px; height: 60px; border-radius: 15px; }
     .brand img:not([src]), .brand:empty, .kicker:empty { display: none; }
     .kicker {
-      font: 700 21px/1.2 Inter, system-ui, sans-serif;
+      font: 700 21px/1.2 "Pageant Sans", Inter, system-ui, sans-serif;
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: #f7c55f;
     }
     .title {
-      font: 800 76px/1.02 Inter, system-ui, sans-serif;
+      font: 800 76px/1.02 "Pageant Sans", Inter, system-ui, sans-serif;
       letter-spacing: -0.035em;
       text-wrap: balance;
     }

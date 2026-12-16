@@ -54,7 +54,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import FloatRect, Frame, Locator, Page, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from pageant import apps, bundle, camera, loudness, mixdown, music, narrate, report, timeline
+from pageant import apps, bundle, camera, loudness, mixdown, music, narrate, report, timeline, typeface
 from pageant.apps import App, Running
 from pageant.camera import LANDSCAPE, WHOLE, Screen, View
 from pageant.film import FLAGS, FPS, PAINT_SECONDS, Film, concat
@@ -1133,6 +1133,8 @@ async def _staged(
                 # Said before the overlay's own script, which runs after it in every document and frame,
                 # so none draws a pointer even for the frame it starts in.
                 await context.add_init_script(script=f"window.__demoOptions = {json.dumps({'pointer': False})};")
+            # Pageant's own faces, in every document before its first frame, ahead of the overlay that names them.
+            await context.add_init_script(script=typeface.script())
             await context.add_init_script(path=HERE / "overlay.js")
             page = await context.new_page()
             page.set_default_timeout(WAIT_SECONDS * 1000)
