@@ -8,6 +8,14 @@ described in `VERSIONING.md`.
 
 ### Changed
 
+- Frames are kept lossless: PNGs taken with `optimizeForSpeed`, not JPEGs at 90. The encode converts once, to
+  BT.709 in TV range, and tags the file three ways (`-colorspace`, `-color_primaries`, `-color_trc`, with
+  `-color_range tv`); the JPEG frames were BT.601 and tagged as it, so a player that reads no tag showed colours up
+  to 40 out. A keyframe at least every two seconds (`-g 120`) and `-refs 4` (level 4.2 at 1080p60). The passes
+  after the encode copy the picture. `cover.jpg` and the thumbnail's frame are encoded from a kept frame's PNG.
+- The report gains an `encoding` section: the file's colour tags, profile and level, and its keyframe spacing,
+  with a finding where the tags are not bt709 in TV range or two keyframes are over 2 s apart. CI's record job
+  checks them where it checks the codec and the size.
 - `captions.vtt` is cut to the phrase: no cue is over two lines of 42 characters. `timeline.cut` cuts a spoken
   line at a sentence's end, then a comma, colon or semicolon, then the gap nearest the middle, and not after
   "a", "the", "to" or "of" where another cut is as good; `timeline.phrases` times each cue by its words (it starts
@@ -18,6 +26,12 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- Pageant's own typeface: the overlay's captions, label and cards, the title card, the thumbnail and the terminal
+  are set in Inter and JetBrains Mono (SIL Open Font License 1.1, subsets of the variable files, 114 KB in all,
+  named in `NOTICE`) that the wheel carries, not in what the recording machine has installed. The studio adds
+  them to every document and frame a lesson loads, before its first frame, as `FontFace`s made from their bytes
+  under the families `Pageant Sans` and `Pageant Mono`: the app's own CSP stays on, its own text is untouched,
+  and no font is fetched. The thumbnail no longer asks Google Fonts for Inter.
 - `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
   over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
   cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`

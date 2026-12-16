@@ -124,9 +124,15 @@ jobs:
           # What the recording's report found worth a look; it never stops the job.
           cat "$bundle/report.md"
           # Read from ffprobe's JSON: its CSV gains fields of its own from one ffmpeg release to the next.
-          stream=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -of json "$bundle/video.mp4")
+          stream=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate,color_space,color_primaries,color_transfer,color_range,level -of json "$bundle/video.mp4")
           echo "$stream"
           picture=$(python3 -c 'import json, sys; s = json.load(sys.stdin)["streams"][0]; print(",".join(str(s[k]) for k in ("codec_name", "width", "height", "r_frame_rate")))' <<<"$stream")
+          # The colour is converted once, to BT.709 in TV range, and tagged so three ways; 1080p60 is level 4.2.
+          tags=$(python3 -c 'import json, sys; s = json.load(sys.stdin)["streams"][0]; print(",".join(str(s[k]) for k in ("color_space", "color_primaries", "color_transfer", "color_range", "level")))' <<<"$stream")
+          echo "tags: $tags"
+          test "$tags" = "bt709,bt709,bt709,tv,42"
+          # No two keyframes more than two seconds apart.
+          python3 -c 'import json, sys; k = [float(p["pts_time"]) for p in json.load(sys.stdin)["packets"] if "K" in p["flags"]]; g = max(b - a for a, b in zip(k, k[1:])); print("longest keyframe gap", g); sys.exit(g > 2.001)' < <(ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of json "$bundle/video.mp4")
           sound=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate -of csv=p=0 "$bundle/video.mp4")
           echo "picture: $picture, sound: $sound"
           test "$picture" = "h264,1920,1080,60/1"

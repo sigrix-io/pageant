@@ -291,8 +291,24 @@ def _transitioning(name: str, seconds: float, body: str) -> str:
 """
 
 
+#: Six colour patches, each a sixth of the width, the full height: where a colour that is out shows.
+PATCHES = ("#00ff00", "#dc2626", "#059669", "#ffffff", "#000000", "#808080")
+PATCH_PAGE = (
+    "<!doctype html><title>Patches</title><body style='margin:0;display:flex;height:100vh;overflow:hidden'>"
+    + "".join(f"<div style='flex:1;background:{colour}'></div>" for colour in PATCHES)
+)
+
+#: A page whose CSP allows no font, and the page its link goes to: a face fetched by address would be refused.
+NO_FONT = (
+    "<!doctype html><title>{}</title><body style='margin:0;font:16px sans-serif'>"
+    "<a id='next' href='/nofont-b'>Next</a><p>{}</p>"
+)
+
 PAGES = {
     "/": HOME,
+    "/patches": PATCH_PAGE,
+    "/nofont": NO_FONT.format("No font", "A page with no font allowed."),
+    "/nofont-b": NO_FONT.format("No font, next", "The page after it."),
     "/bar": BAR,
     "/phone": PHONE,
     "/shifting": SHIFTING,
@@ -357,6 +373,8 @@ class _Pages(BaseHTTPRequestHandler):
             self.send_header("Origin-Agent-Cluster", "?1")
         if path == "/strict":
             self.send_header("Content-Security-Policy", "img-src 'self'")
+        if path.startswith("/nofont"):
+            self.send_header("Content-Security-Policy", "font-src 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -500,6 +518,79 @@ def test_the_youtube_cut_draws_no_caption_into_the_picture_and_logs_each_one(
     assert seen["logged"] == ["A line YouTube shows itself."], "the captions file still has the line"
 
 
+#: Widths of a text set in Pageant's family, in a reference face made here from the shipped file's bytes, and in the
+#: browser's own sans: what the family on the page has to equal, and not equal.
+WIDTHS = """async ([text, font, bytes]) => {
+  const raw = atob(bytes), data = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+  document.fonts.add(new FontFace("Reference", data.buffer, { weight: "100 900" }));
+  const width = (family) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;white-space:nowrap;visibility:hidden;font:" + font + " " + family;
+    probe.textContent = text;
+    document.body.append(probe);
+    const wide = probe.getBoundingClientRect().width;
+    probe.remove();
+    return wide;
+  };
+  return { pageant: width('"Pageant Sans"'), shipped: width('"Reference"'), fallback: width("monospace") };
+}"""
+#: The width of the caption's own text, and whether the family is loaded.
+CAPTION_WIDTH = """() => {
+  const root = [...document.documentElement.children].find((el) => el.style.zIndex === "2147483000");
+  const caption = root.children[2].children[0];
+  const range = document.createRange();
+  range.selectNodeContents(caption);
+  return {
+    text: caption.textContent,
+    width: range.getBoundingClientRect().width,
+    font: getComputedStyle(caption).font,
+    loaded: document.fonts.check('500 23px "Pageant Sans"'),
+    faces: [...document.fonts].filter((face) => face.family.includes("Pageant")).map((face) => face.status),
+  };
+}"""
+
+
+def _shipped(name: str) -> str:
+    return base64.b64encode((Path(studio.__file__).parent / "fonts" / name).read_bytes()).decode()
+
+
+def test_pageants_face_is_loaded_on_a_page_whose_csp_allows_no_font_and_on_the_next_page_from_its_first_frame(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+    line = "A caption in Pageant's own face."
+    staged = _lesson(app=_Site("nofont"))
+    work = tmp_path / "work"
+    work.mkdir()
+
+    async def measured(s: Studio) -> dict[str, Any]:
+        found = await s.page.evaluate(CAPTION_WIDTH)
+        found["reference"] = await s.page.evaluate(WIDTHS, [line, "500 23px / 1.38", _shipped("Inter.woff2")])
+        return found
+
+    async def go() -> None:
+        async with studio._staged(staged, tmp_path, work, chromium, {}) as s:
+            await s.card(None)
+            await s.say(line, 0)
+            await s.page.wait_for_function(STILL)
+            seen["here"] = await measured(s)
+            await s.click(s.page.locator("#next"))
+            await s.page.wait_for_url("**/nofont-b")
+            # Straight after the navigation: what the new document drew before anything else ran.
+            seen["next"] = await measured(s)
+
+    asyncio.run(go())
+
+    for where in ("here", "next"):
+        found = seen[where]
+        assert found["text"] == line, where
+        assert found["loaded"] and set(found["faces"]) == {"loaded"}, (where, found)
+        assert found["reference"]["fallback"] != found["reference"]["shipped"], "the stand-in is another width"
+        assert found["reference"]["pageant"] == pytest.approx(found["reference"]["shipped"], abs=0.01), where
+        assert found["width"] == pytest.approx(found["reference"]["shipped"], abs=0.5), (where, found)
+
+
 def _thumbnailed(
     tmp_path: Path, chromium: str | None, *, captions_drawn: bool, lesson_draws: bool = True, **lesson: Any
 ) -> dict[str, Any]:
@@ -528,6 +619,8 @@ def _thumbnailed(
         async with studio._staged(
             staged, tmp_path, work, chromium, {}, frames=frames, captions_drawn=captions_drawn
         ) as s:
+            seen["requests"] = requests = []
+            s.page.on("request", lambda request: requests.append(request.url))
             await s.card(None)
             s.film.roll()
             s.started = s.film.clock()
@@ -540,6 +633,16 @@ def _thumbnailed(
             if seen["chosen"]:
                 await studio._thumbnail(s, tmp_path)
                 seen["title"] = await s.page.locator(".title").inner_html()
+                font = await s.page.evaluate(
+                    "() => { const c = getComputedStyle(document.querySelector('.title'));"
+                    " return c.fontWeight + ' ' + c.fontSize + ' / 1'; }"
+                )
+                seen["title face"] = await s.page.evaluate(
+                    WIDTHS, [await s.page.locator(".title").text_content(), font, _shipped("Inter.woff2")]
+                )
+                seen["title family"] = await s.page.evaluate(
+                    "() => getComputedStyle(document.querySelector('.title')).fontFamily"
+                )
                 seen["kicker"] = await s.page.locator(".kicker").text_content()
                 seen["brand"] = await s.page.locator(".brand").text_content()
                 seen["picture"] = await s.page.evaluate("() => document.querySelector('.shot').naturalWidth")
@@ -548,6 +651,18 @@ def _thumbnailed(
 
     asyncio.run(go())
     return seen
+
+
+def test_a_thumbnail_is_composed_with_no_request_to_the_network_and_its_title_set_in_the_shipped_face(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen = _thumbnailed(tmp_path, chromium, captions_drawn=False)
+
+    assert [url for url in seen["requests"] if not url.startswith(("http://127.0.0.1", "data:", "blob:"))] == []
+    assert seen["title family"].startswith('"Pageant Sans"')
+    face = seen["title face"]
+    assert face["fallback"] != face["shipped"]
+    assert face["pageant"] == pytest.approx(face["shipped"], abs=0.01)
 
 
 def test_the_youtube_cut_composes_its_thumbnail_from_its_words_and_the_frame_it_chose(
@@ -1186,6 +1301,13 @@ def test_a_spotlight_moving_to_an_element_out_of_view_is_down_while_the_page_scr
     assert seen["landed"] == {"up": "1", "left": pytest.approx(0, abs=1), "top": pytest.approx(0, abs=1)}
 
 
+def _png_size(data: bytes) -> tuple[int, int]:
+    """A PNG's width and height, read from its header."""
+
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "a lossless frame is a PNG"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
 def _jpeg_size(data: bytes) -> tuple[int, int]:
     """A JPEG's width and height, read from its frame header."""
 
@@ -1557,7 +1679,7 @@ def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(
     shots = _filmed(tmp_path, run, chromium, zoom=2.0, screen=screen)
 
     assert max(shot.frames for shot in shots) >= 30, "a still screen is one file, held"
-    sizes = {_jpeg_size(shot.file.read_bytes()) for shot in shots}
+    sizes = {_png_size(shot.file.read_bytes()) for shot in shots}
     # Whole frames exactly the screen's; zoomed ones a few pixels over, which the encoder crops off.
     width, height = screen.frame
     assert (width, height) in sizes
@@ -1657,7 +1779,7 @@ def test_a_phones_screen_is_filmed_upright_with_the_overlay_laid_out_for_it(
 
     assert seen["screen"] == [360, 640, 3]
     assert seen["mouse"] == (180, 320), "the pointer starts in the middle of the phone's screen"
-    assert {_jpeg_size(shot.file.read_bytes()) for shot in shots} == {(1080, 1920)}
+    assert {_png_size(shot.file.read_bytes()) for shot in shots} == {(1080, 1920)}
     caption = seen["caption"]
     assert caption["bottom"] == pytest.approx(640 - 140, abs=1), "above the foot a vertical video's player covers"
     assert caption["top"] >= 640 - camera.PHONE.band, "in the band a step keeps what it points at above"
@@ -2312,6 +2434,51 @@ def test_the_list_a_video_is_encoded_from_names_a_file_once_for_each_frame_it_is
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None and not REQUIRED, reason="a recording is encoded by ffmpeg, which is not on the PATH"
 )
+
+
+@needs_ffmpeg
+def _colours_read_as_bt709(video: Path) -> list[tuple[int, int, int]]:
+    """The first frame's colour at the middle of each of ``PATCHES``, decoded as BT.709 in TV range whatever the
+    file is tagged: as HD is wherever a player reads no tag."""
+
+    frame = _ffmpeg_read(
+        *("-i", str(video), "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24"),
+        *("-frames:v", "1"),
+    )
+    width = 1920
+    return [tuple(frame[(540 * width + width * (2 * at + 1) // 12) * 3 :][:3]) for at in range(len(PATCHES))]  # type: ignore[misc]
+
+
+@needs_ffmpeg
+def test_a_page_of_colour_patches_reads_back_within_3_of_255_decoded_as_bt709_and_is_tagged_so(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(600)
+
+    staged = _lesson(
+        run=run,
+        app=_Site("patches"),
+        title_card=False,
+        pointer=False,
+        music=None,
+        captions_drawn=False,
+    )
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium))
+
+    for read, patch in zip(_colours_read_as_bt709(Path(made["video"])), PATCHES, strict=True):
+        wanted = tuple(int(patch[at : at + 2], 16) for at in (1, 3, 5))
+        assert max(abs(a - b) for a, b in zip(read, wanted, strict=True)) <= 3, (patch, read)
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))["encoding"]
+    assert [quality[key] for key in ("color_space", "color_primaries", "color_transfer", "color_range")] == [
+        "bt709",
+        "bt709",
+        "bt709",
+        "tv",
+    ]
+    assert quality["level"] == "4.2"
+    assert quality["longest_keyframe_gap"] <= 2.0
 
 
 @needs_ffmpeg

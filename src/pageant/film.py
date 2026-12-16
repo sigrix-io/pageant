@@ -23,6 +23,8 @@ the page: each answer to the film's ``setVirtualTimePolicy`` says when that rend
 next frame no more than ``BEHIND`` before the page's time. The frames' times only ever move on; the
 film's own clock, its frames counted, is not changed.
 
+Every frame is kept lossless, as a PNG (``SHOT``): the video's colour is converted from it once, by the encode.
+
 The film paints from before the first page loads to the end of the recording: a page's scripts,
 its loads and Playwright's own waits all need frames. It writes them to its folder only while it
 is ``rolling``, and a frame the same as the one before (nothing on the page moved) is not written
@@ -73,8 +75,10 @@ PAINT_SECONDS = 60.0
 #: Checkout page was never drawn. What waits instead is a page's first tenth of a second of CSS
 #: animation.
 BEHIND = 0.1
-#: How the frames are kept: JPEG, at this quality.
-QUALITY = 90
+#: How the frames are kept: lossless, as PNGs taken with ``optimizeForSpeed``, which in a measured run cost
+#: 35.8 ms a frame against a JPEG at 90's 36.0 ms. A frame goes to the encoder as the page drew it, and is
+#: converted to the video's colour once, there (``studio.PICTURE_FILTER``).
+SHOT = {"format": "png", "optimizeForSpeed": True}
 #: How many times the same moment is painted again for a zoomed frame's screenshot that missed its
 #: frame, and how long, in real seconds, its answer is waited for after each.
 REPAINTS = 4
@@ -342,10 +346,8 @@ class Film:
         begin: dict[str, Any] = {"interval": 1000 / FPS}
         shooting = self.folder is not None
         asked = self._asked
-        if asked:
-            begin["screenshot"] = {"format": "png"}
-        elif shooting:
-            begin["screenshot"] = {"format": "jpeg", "quality": QUALITY}
+        if asked or shooting:
+            begin["screenshot"] = dict(SHOT)
         clipped: bytes | None = None
         if shooting and self.rolling and self.clip is not None:
             # The clip's corner on the frame's own pixel grid, so Chromium's rounding of it moves
@@ -362,7 +364,7 @@ class Film:
                 "height": self.clip["height"] + spare,
                 "scale": scale,
             }
-            params = {"format": "jpeg", "quality": QUALITY, "clip": clip}
+            params = {**SHOT, "clip": clip}
             shot = asyncio.ensure_future(self.cdp.send("Page.captureScreenshot", params))
             try:
                 # The request has to reach Chromium before the frame it rides on is asked for: the
@@ -448,7 +450,7 @@ class Film:
         if self.shots and picture == self._kept:
             self.shots[-1].frames += 1
             return
-        file = self.folder / f"f{len(self.shots):06d}.jpg"
+        file = self.folder / f"f{len(self.shots):06d}.png"
         file.write_bytes(picture)
         self._kept = picture
         self.shots.append(Shot(file))
@@ -481,7 +483,7 @@ __all__ = [
     "FPS",
     "FRAME_HEIGHT",
     "FRAME_WIDTH",
-    "QUALITY",
+    "SHOT",
     "SPARE",
     "STUCK",
     "ASKS",
