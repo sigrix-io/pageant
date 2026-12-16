@@ -214,3 +214,30 @@ def test_the_report_is_written_as_json_and_as_a_table_with_what_to_look_at(tmp_p
     text = report.markdown(loud, "Loud")
     assert "- The mix is -12 LUFS, not within 1 LU of -14." in text
     assert "- The mix's true peak is -0.5 dBTP, over -1." in text
+
+
+def test_the_report_reads_a_files_colour_tags_level_and_keyframes_and_finds_what_is_off() -> None:
+    stream = {
+        "color_space": "bt709",
+        "color_primaries": "bt709",
+        "color_transfer": "bt709",
+        "color_range": "tv",
+        "profile": "High",
+        "level": 42,
+    }
+    packets = [{"pts_time": f"{at / 60:.3f}", "flags": "K_" if at % 120 == 0 else "__"} for at in range(0, 400)]
+
+    seen = report.picture_of(stream, packets)
+
+    assert seen["level"] == "4.2"
+    assert (seen["keyframes"], seen["longest_keyframe_gap"]) == (4, 2.0)
+    good = report.build(
+        seconds=60, fps=60, size=(1920, 1080), lines=[], voiced=[], runs=[1], chapters=[], encoding=seen
+    )
+    assert not [f for f in good["findings"] if "colour" in f or "keyframes" in f]
+    sparse = [{"pts_time": f"{at}", "flags": "K_"} for at in (0, 4, 8)]
+    old = report.picture_of({"color_space": "bt470bg", "color_range": "tv", "level": 50}, sparse)
+    bad = report.build(seconds=60, fps=60, size=(1920, 1080), lines=[], voiced=[], runs=[1], chapters=[], encoding=old)
+    assert any("bt470bg/unknown/unknown" in f for f in bad["findings"])
+    assert any("keyframes" in f for f in bad["findings"])
+    assert "Encoding" in report.markdown(good, "x")

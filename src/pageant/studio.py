@@ -63,6 +63,14 @@ from pageant.music import Score
 HERE = Path(__file__).resolve().parent
 #: The frame a lesson chose for its thumbnail (``Studio.thumbnail``), in the work folder.
 THUMBNAIL_SHOT = "thumbnail-shot.jpg"
+#: What the encode does to each frame, the PNGs the film kept (sRGB, full range): keep its top-left, the screen's
+#: frame (``film.SPARE``); convert it once to BT.709 in TV range, as HD is read wherever no tag is; and sample it
+#: to 4:2:0. The file says so three ways (``PICTURE_TAGS``). Frames that were JPEGs were BT.601, and tagged as it.
+PICTURE_FILTER = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+PICTURE_TAGS = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")
+#: A keyframe at least every two seconds at 60 frames a second, and four reference frames, which keeps a 1080p60
+#: file at level 4.2 (x264's default of five makes it 5.0).
+KEYFRAMES = ("-g", str(2 * FPS), "-refs", "4")
 #: The largest thumbnail YouTube takes, in bytes: 2 MB.
 THUMBNAIL_BYTES = 2 * 1024 * 1024
 #: A voice starts a moment after its caption fades in, and the next line waits a breath after it.
@@ -969,7 +977,7 @@ class Studio:
         # The frame after this one shows what the step before drew.
         await self.film.frames(2)
         if self.film.last_file is not None:
-            shutil.copyfile(self.film.last_file, self.work / THUMBNAIL_SHOT)
+            still(self.film.last_file, self.work / THUMBNAIL_SHOT)
 
     async def terminal(self, title: str = "Terminal", where: str = "~") -> None:
         """Leave the app's page for the terminal, where shell() runs commands, and put the pointer away."""
@@ -1229,7 +1237,7 @@ async def _capture(
         # The poster is the first frame the film keeps: the title card, where the lesson opens on one.
         if film.last_file is None:
             raise RuntimeError("The film kept no first frame, so there is no poster.")
-        shutil.copyfile(film.last_file, out / bundle.COVER)
+        still(film.last_file, out / bundle.COVER)
         await lesson.run(studio)
         await studio.quiet()
         await film.seconds(max(0.4, studio.voice_until - studio.clock() + 0.4))
@@ -1279,6 +1287,12 @@ async def _thumbnail(studio: Studio, folder: Path) -> None:
     drawn = studio.work / "thumbnail.png"
     drawn.write_bytes(picture)
     keep_thumbnail(drawn, folder / bundle.THUMBNAIL)
+
+
+def still(frame: Path, out: Path) -> None:
+    """A JPEG of a kept frame, encoded from its PNG: the cover, and the frame a thumbnail is composed over."""
+
+    mixdown.ffmpeg("-i", str(frame), "-frames:v", "1", "-q:v", "2", str(out))
 
 
 def keep_thumbnail(drawn: Path, out: Path, most: int = THUMBNAIL_BYTES) -> None:
@@ -1343,8 +1357,8 @@ async def record(
         *("-r", str(FPS)),
         *("-f", "concat", "-safe", "0", "-i", str(work / "frames.txt")),
         # A zoomed frame is taken a few pixels larger than the frame (``film.SPARE``): its top-left is the frame.
-        *("-vf", f"crop={width}:{height}:0:0", "-fps_mode", "cfr", "-r", str(FPS)),
-        *("-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart"),
+        *("-vf", f"crop={width}:{height}:0:0,{PICTURE_FILTER}", "-fps_mode", "cfr", "-r", str(FPS)),
+        *("-c:v", "libx264", "-preset", "slow", "-crf", "20", *KEYFRAMES, *PICTURE_TAGS, "-movflags", "+faststart"),
         str(picture),
     )
     if sound:
@@ -1399,6 +1413,7 @@ async def record(
         loudness=report.measure_loudness(mp4) if sound else None,
         target=lesson.loudness if sound else None,
         timed={key: clip.timed for key, clip in studio.clips.items()},
+        encoding=report.measure_picture(mp4),
     )
     report.write(folder, quality, _headline(lesson))
     bundle.write_page(lesson.page, folder)

@@ -291,8 +291,16 @@ def _transitioning(name: str, seconds: float, body: str) -> str:
 """
 
 
+#: Six colour patches, each a sixth of the width, the full height: where a colour that is out shows.
+PATCHES = ("#00ff00", "#dc2626", "#059669", "#ffffff", "#000000", "#808080")
+PATCH_PAGE = (
+    "<!doctype html><title>Patches</title><body style='margin:0;display:flex;height:100vh;overflow:hidden'>"
+    + "".join(f"<div style='flex:1;background:{colour}'></div>" for colour in PATCHES)
+)
+
 PAGES = {
     "/": HOME,
+    "/patches": PATCH_PAGE,
     "/bar": BAR,
     "/phone": PHONE,
     "/shifting": SHIFTING,
@@ -1186,6 +1194,13 @@ def test_a_spotlight_moving_to_an_element_out_of_view_is_down_while_the_page_scr
     assert seen["landed"] == {"up": "1", "left": pytest.approx(0, abs=1), "top": pytest.approx(0, abs=1)}
 
 
+def _png_size(data: bytes) -> tuple[int, int]:
+    """A PNG's width and height, read from its header."""
+
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "a lossless frame is a PNG"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
 def _jpeg_size(data: bytes) -> tuple[int, int]:
     """A JPEG's width and height, read from its frame header."""
 
@@ -1557,7 +1572,7 @@ def test_a_film_holds_a_still_frame_and_keeps_a_zoomed_one_whole_sized(
     shots = _filmed(tmp_path, run, chromium, zoom=2.0, screen=screen)
 
     assert max(shot.frames for shot in shots) >= 30, "a still screen is one file, held"
-    sizes = {_jpeg_size(shot.file.read_bytes()) for shot in shots}
+    sizes = {_png_size(shot.file.read_bytes()) for shot in shots}
     # Whole frames exactly the screen's; zoomed ones a few pixels over, which the encoder crops off.
     width, height = screen.frame
     assert (width, height) in sizes
@@ -1657,7 +1672,7 @@ def test_a_phones_screen_is_filmed_upright_with_the_overlay_laid_out_for_it(
 
     assert seen["screen"] == [360, 640, 3]
     assert seen["mouse"] == (180, 320), "the pointer starts in the middle of the phone's screen"
-    assert {_jpeg_size(shot.file.read_bytes()) for shot in shots} == {(1080, 1920)}
+    assert {_png_size(shot.file.read_bytes()) for shot in shots} == {(1080, 1920)}
     caption = seen["caption"]
     assert caption["bottom"] == pytest.approx(640 - 140, abs=1), "above the foot a vertical video's player covers"
     assert caption["top"] >= 640 - camera.PHONE.band, "in the band a step keeps what it points at above"
@@ -2305,6 +2320,51 @@ def test_the_list_a_video_is_encoded_from_names_a_file_once_for_each_frame_it_is
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None and not REQUIRED, reason="a recording is encoded by ffmpeg, which is not on the PATH"
 )
+
+
+@needs_ffmpeg
+def _colours_read_as_bt709(video: Path) -> list[tuple[int, int, int]]:
+    """The first frame's colour at the middle of each of ``PATCHES``, decoded as BT.709 in TV range whatever the
+    file is tagged: as HD is wherever a player reads no tag."""
+
+    frame = _ffmpeg_read(
+        *("-i", str(video), "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24"),
+        *("-frames:v", "1"),
+    )
+    width = 1920
+    return [tuple(frame[(540 * width + width * (2 * at + 1) // 12) * 3 :][:3]) for at in range(len(PATCHES))]  # type: ignore[misc]
+
+
+@needs_ffmpeg
+def test_a_page_of_colour_patches_reads_back_within_3_of_255_decoded_as_bt709_and_is_tagged_so(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(600)
+
+    staged = _lesson(
+        run=run,
+        app=_Site("patches"),
+        title_card=False,
+        pointer=False,
+        music=None,
+        captions_drawn=False,
+    )
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium))
+
+    for read, patch in zip(_colours_read_as_bt709(Path(made["video"])), PATCHES, strict=True):
+        wanted = tuple(int(patch[at : at + 2], 16) for at in (1, 3, 5))
+        assert max(abs(a - b) for a, b in zip(read, wanted, strict=True)) <= 3, (patch, read)
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))["encoding"]
+    assert [quality[key] for key in ("color_space", "color_primaries", "color_transfer", "color_range")] == [
+        "bt709",
+        "bt709",
+        "bt709",
+        "tv",
+    ]
+    assert quality["level"] == "4.2"
+    assert quality["longest_keyframe_gap"] <= 2.0
 
 
 @needs_ffmpeg
