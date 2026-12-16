@@ -291,8 +291,16 @@ def _transitioning(name: str, seconds: float, body: str) -> str:
 """
 
 
+#: A page whose CSP allows no font, and the page its link goes to: a face fetched by address would be refused.
+NO_FONT = (
+    "<!doctype html><title>{}</title><body style='margin:0;font:16px sans-serif'>"
+    "<a id='next' href='/nofont-b'>Next</a><p>{}</p>"
+)
+
 PAGES = {
     "/": HOME,
+    "/nofont": NO_FONT.format("No font", "A page with no font allowed."),
+    "/nofont-b": NO_FONT.format("No font, next", "The page after it."),
     "/bar": BAR,
     "/phone": PHONE,
     "/shifting": SHIFTING,
@@ -357,6 +365,8 @@ class _Pages(BaseHTTPRequestHandler):
             self.send_header("Origin-Agent-Cluster", "?1")
         if path == "/strict":
             self.send_header("Content-Security-Policy", "img-src 'self'")
+        if path.startswith("/nofont"):
+            self.send_header("Content-Security-Policy", "font-src 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -500,6 +510,79 @@ def test_the_youtube_cut_draws_no_caption_into_the_picture_and_logs_each_one(
     assert seen["logged"] == ["A line YouTube shows itself."], "the captions file still has the line"
 
 
+#: Widths of a text set in Pageant's family, in a reference face made here from the shipped file's bytes, and in the
+#: browser's own sans: what the family on the page has to equal, and not equal.
+WIDTHS = """async ([text, font, bytes]) => {
+  const raw = atob(bytes), data = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+  document.fonts.add(new FontFace("Reference", data.buffer, { weight: "100 900" }));
+  const width = (family) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;white-space:nowrap;visibility:hidden;font:" + font + " " + family;
+    probe.textContent = text;
+    document.body.append(probe);
+    const wide = probe.getBoundingClientRect().width;
+    probe.remove();
+    return wide;
+  };
+  return { pageant: width('"Pageant Sans"'), shipped: width('"Reference"'), fallback: width("monospace") };
+}"""
+#: The width of the caption's own text, and whether the family is loaded.
+CAPTION_WIDTH = """() => {
+  const root = [...document.documentElement.children].find((el) => el.style.zIndex === "2147483000");
+  const caption = root.children[2].children[0];
+  const range = document.createRange();
+  range.selectNodeContents(caption);
+  return {
+    text: caption.textContent,
+    width: range.getBoundingClientRect().width,
+    font: getComputedStyle(caption).font,
+    loaded: document.fonts.check('500 23px "Pageant Sans"'),
+    faces: [...document.fonts].filter((face) => face.family.includes("Pageant")).map((face) => face.status),
+  };
+}"""
+
+
+def _shipped(name: str) -> str:
+    return base64.b64encode((Path(studio.__file__).parent / "fonts" / name).read_bytes()).decode()
+
+
+def test_pageants_face_is_loaded_on_a_page_whose_csp_allows_no_font_and_on_the_next_page_from_its_first_frame(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen: dict[str, Any] = {}
+    line = "A caption in Pageant's own face."
+    staged = _lesson(app=_Site("nofont"))
+    work = tmp_path / "work"
+    work.mkdir()
+
+    async def measured(s: Studio) -> dict[str, Any]:
+        found = await s.page.evaluate(CAPTION_WIDTH)
+        found["reference"] = await s.page.evaluate(WIDTHS, [line, "500 23px / 1.38", _shipped("Inter.woff2")])
+        return found
+
+    async def go() -> None:
+        async with studio._staged(staged, tmp_path, work, chromium, {}) as s:
+            await s.card(None)
+            await s.say(line, 0)
+            await s.page.wait_for_function(STILL)
+            seen["here"] = await measured(s)
+            await s.click(s.page.locator("#next"))
+            await s.page.wait_for_url("**/nofont-b")
+            # Straight after the navigation: what the new document drew before anything else ran.
+            seen["next"] = await measured(s)
+
+    asyncio.run(go())
+
+    for where in ("here", "next"):
+        found = seen[where]
+        assert found["text"] == line, where
+        assert found["loaded"] and set(found["faces"]) == {"loaded"}, (where, found)
+        assert found["reference"]["fallback"] != found["reference"]["shipped"], "the stand-in is another width"
+        assert found["reference"]["pageant"] == pytest.approx(found["reference"]["shipped"], abs=0.01), where
+        assert found["width"] == pytest.approx(found["reference"]["shipped"], abs=0.5), (where, found)
+
+
 def _thumbnailed(
     tmp_path: Path, chromium: str | None, *, captions_drawn: bool, lesson_draws: bool = True, **lesson: Any
 ) -> dict[str, Any]:
@@ -528,6 +611,8 @@ def _thumbnailed(
         async with studio._staged(
             staged, tmp_path, work, chromium, {}, frames=frames, captions_drawn=captions_drawn
         ) as s:
+            seen["requests"] = requests = []
+            s.page.on("request", lambda request: requests.append(request.url))
             await s.card(None)
             s.film.roll()
             s.started = s.film.clock()
@@ -540,6 +625,16 @@ def _thumbnailed(
             if seen["chosen"]:
                 await studio._thumbnail(s, tmp_path)
                 seen["title"] = await s.page.locator(".title").inner_html()
+                font = await s.page.evaluate(
+                    "() => { const c = getComputedStyle(document.querySelector('.title'));"
+                    " return c.fontWeight + ' ' + c.fontSize + ' / 1'; }"
+                )
+                seen["title face"] = await s.page.evaluate(
+                    WIDTHS, [await s.page.locator(".title").text_content(), font, _shipped("Inter.woff2")]
+                )
+                seen["title family"] = await s.page.evaluate(
+                    "() => getComputedStyle(document.querySelector('.title')).fontFamily"
+                )
                 seen["kicker"] = await s.page.locator(".kicker").text_content()
                 seen["brand"] = await s.page.locator(".brand").text_content()
                 seen["picture"] = await s.page.evaluate("() => document.querySelector('.shot').naturalWidth")
@@ -548,6 +643,18 @@ def _thumbnailed(
 
     asyncio.run(go())
     return seen
+
+
+def test_a_thumbnail_is_composed_with_no_request_to_the_network_and_its_title_set_in_the_shipped_face(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    seen = _thumbnailed(tmp_path, chromium, captions_drawn=False)
+
+    assert [url for url in seen["requests"] if not url.startswith(("http://127.0.0.1", "data:", "blob:"))] == []
+    assert seen["title family"].startswith('"Pageant Sans"')
+    face = seen["title face"]
+    assert face["fallback"] != face["shipped"]
+    assert face["pageant"] == pytest.approx(face["shipped"], abs=0.01)
 
 
 def test_the_youtube_cut_composes_its_thumbnail_from_its_words_and_the_frame_it_chose(
