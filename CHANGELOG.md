@@ -24,9 +24,6 @@ described in `VERSIONING.md`.
   them to every document and frame a lesson loads, before its first frame, as `FontFace`s made from their bytes
   under the families `Pageant Sans` and `Pageant Mono`: the app's own CSP stays on, its own text is untouched,
   and no font is fetched. The thumbnail no longer asks Google Fonts for Inter.
-
-### Added
-
 - `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
   over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
   cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`
