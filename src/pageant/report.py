@@ -173,6 +173,12 @@ def _clock(seconds: float) -> str:
     return f"{timeline.clock_time(whole)}.{tenth}"
 
 
+def _speed(cue: timeline.Cue) -> float:
+    """How many characters a second a cue asks a viewer to read."""
+
+    return len(cue.text.replace("\n", " ")) / max(cue.end - cue.start, 0.001)
+
+
 def _merged(spans: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
     merged: list[tuple[float, float]] = []
     for start, end in sorted(spans):
@@ -196,12 +202,14 @@ def build(
     target: float | None = None,
     timed: Mapping[str, bool] | None = None,
     encoding: Mapping[str, Any] | None = None,
+    cues: Sequence[timeline.Cue] = (),
 ) -> dict[str, Any]:
     """The report on a recording ``seconds`` long, from its log.
 
     ``voiced`` is when the voice spoke, ``runs`` how many frames in a row each kept picture is, in
     order (the film's shots), and ``chapters`` each chapter's start and title. A ``size`` taller than
-    it is wide is a vertical video, held to a Short's rules. ``timed`` is, for each spoken line by its key,
+    it is wide is a vertical video, held to a Short's rules. ``cues`` are the captions file's, which the report
+    names the longest of and the fastest of in characters a second. ``timed`` is, for each spoken line by its key,
     whether the voice timed its words (``True``) or the line's time was shared over them (``False``).
     ``encoding`` is what ``measure_picture`` read of the finished file.
     """
@@ -257,6 +265,19 @@ def build(
             for extra, line in past[:5]
         ],
     }
+    if cues:
+        longest = max(cues, key=lambda cue: len(cue.text.replace("\n", " ")))
+        fastest = max(cues, key=_speed)
+        report["captions"]["longest_cue"] = {
+            "at": round(longest.start, 1),
+            "characters": len(longest.text.replace("\n", " ")),
+            "text": longest.text.replace("\n", " "),
+        }
+        report["captions"]["fastest_cue"] = {
+            "at": round(fastest.start, 1),
+            "characters_a_second": round(_speed(fastest), 1),
+            "text": fastest.text.replace("\n", " "),
+        }
     for extra, line in past:
         if extra > PAST_VOICE:
             found.append(f"A caption stays up {extra:.1f} s after its voice at {_clock(line.start)}: “{line.text}”")
@@ -360,7 +381,14 @@ def markdown(report: dict[str, Any], title: str) -> str:
         (
             "Captions",
             f"{captions['on_screen']} on screen"
-            + (f"; the longest past its voice: {worst['past']:g} s at {_clock(worst['at'])}" if worst else ""),
+            + (f"; the longest past its voice: {worst['past']:g} s at {_clock(worst['at'])}" if worst else "")
+            + (
+                f"; the longest cue {captions['longest_cue']['characters']} characters at"
+                f" {_clock(captions['longest_cue']['at'])}, the fastest"
+                f" {captions['fastest_cue']['characters_a_second']:g} a second at {_clock(captions['fastest_cue']['at'])}"
+                if "longest_cue" in captions
+                else ""
+            ),
         )
     )
     silence = report["voice"]["longest_silence"]

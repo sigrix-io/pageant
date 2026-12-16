@@ -5,9 +5,10 @@ under it. A second pass, handed what the first measured, lands on it: linearly, 
 mix's peaks leave room, and through loudnorm's limiter when they do not. ``mixdown.py`` runs both;
 what each says is here, in the standard library alone, so it is tested without ffmpeg.
 
--16 LUFS is the level web players expect, and the default. YouTube plays every video at -14 LUFS and
-turns nothing up, so a lesson made for it says ``loudness=-14``, or it plays quieter than the videos
-around it.
+-16 LUFS is the level web players expect: where a lesson's own recording plays, on a computer's screen.
+YouTube plays every video at -14 LUFS and turns nothing up, so what goes to YouTube, its cut and a vertical
+video for Shorts, is mixed to that, or it plays quieter than the videos around it (``target``). A lesson that
+sets its own ``loudness`` gets it everywhere.
 """
 
 from __future__ import annotations
@@ -25,6 +26,19 @@ RANGE = 11.0
 TRUE_PEAK = -2.0
 #: What the first pass prints, by name, that the second is handed.
 MEASURED = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+
+
+def target(chosen: float | None, *, youtube: bool = False, upright: bool = False) -> float:
+    """The level a recording is mixed to: where it plays decides it, unless the lesson chose one.
+
+    ``chosen`` is the lesson's own ``loudness``, which wins for every recording it makes. Without it,
+    the YouTube cut (``youtube``) and a recording on an upright screen (``upright``), which goes to
+    Shorts, are set to ``YOUTUBE``, and the lesson's own recording on a computer's screen to ``WEB``.
+    """
+
+    if chosen is not None:
+        return chosen
+    return YOUTUBE if youtube or upright else WEB
 
 
 def first_pass(target: float) -> str:
@@ -66,4 +80,4 @@ def second_pass(target: float, figures: Mapping[str, float]) -> str:
     )
 
 
-__all__ = ["MEASURED", "RANGE", "TRUE_PEAK", "WEB", "YOUTUBE", "first_pass", "measured", "second_pass"]
+__all__ = ["MEASURED", "RANGE", "TRUE_PEAK", "WEB", "YOUTUBE", "first_pass", "measured", "second_pass", "target"]

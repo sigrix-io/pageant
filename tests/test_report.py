@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from pageant import report
+from pageant import report, timeline
 
 #: ffmpeg's ``ebur128=peak=true`` summary, as it ends its report.
 SUMMARY = """[Parsed_ebur128_0 @ 0x5586] Summary:
@@ -241,3 +241,15 @@ def test_the_report_reads_a_files_colour_tags_level_and_keyframes_and_finds_what
     assert any("bt470bg/unknown/unknown" in f for f in bad["findings"])
     assert any("keyframes" in f for f in bad["findings"])
     assert "Encoding" in report.markdown(good, "x")
+
+
+def test_the_report_names_the_longest_cue_and_the_fastest_in_characters_a_second() -> None:
+    cues = [
+        timeline.Cue(1.0, 4.0, "Create the draft."),
+        timeline.Cue(5.0, 6.0, "Sigrix is a marketplace for AI work:\nprompts, assistants, agents and more."),
+    ]
+    built = report.build(seconds=60, fps=60, size=(1920, 1080), lines=[], voiced=[], runs=[1], chapters=[], cues=cues)
+
+    assert built["captions"]["longest_cue"] == {"at": 5.0, "characters": 74, "text": " ".join(cues[1].text.split())}
+    assert built["captions"]["fastest_cue"]["characters_a_second"] == 74.0
+    assert "the longest cue 74 characters" in report.markdown(built, "x")

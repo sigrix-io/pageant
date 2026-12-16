@@ -52,7 +52,7 @@ from typing import Any
 
 import pytest
 
-from pageant import bundle, camera
+from pageant import bundle, camera, loudness
 from pageant.apps import Running
 
 REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
@@ -2485,7 +2485,7 @@ def test_a_film_with_music_of_its_own_and_no_voice_has_that_music_for_its_sound(
     video = Path(made["video"])
     assert asked == [pytest.approx(made["frames"] / 60 + 1)], "asked once, for the video and a second more"
     assert _has_audio(video)
-    assert report.measure_loudness(video).integrated == pytest.approx(staged.loudness, abs=1.0)
+    assert report.measure_loudness(video).integrated == pytest.approx(loudness.WEB, abs=1.0)
 
 
 @needs_ffmpeg
@@ -2548,6 +2548,27 @@ def _video_size(video: Path) -> tuple[int, int, str]:
     found = re.search(r"Video: .*?, (\d+)x(\d+)[ ,].*?, (\d+(?:\.\d+)?) fps", done.stderr)
     assert found, done.stderr
     return int(found[1]), int(found[2]), found[3]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("chosen", "own", "cut"), [(None, loudness.WEB, loudness.YOUTUBE), (-18.0, -18.0, -18.0)])
+def test_each_recording_is_mixed_for_where_it_plays_unless_the_lesson_chose_a_level(
+    tmp_path: Path, chromium: str | None, chosen: float | None, own: float, cut: float
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(800)
+
+    staged = _lesson(run=run, music=_score, loudness=chosen)
+
+    made = {
+        name: asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium, youtube=name == "cut"))
+        for name in ("own", "cut")
+    }
+
+    for name, target in (("own", own), ("cut", cut)):
+        quality = json.loads((Path(made[name]["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+        assert quality["loudness"]["target"] == target
+        assert report.measure_loudness(Path(made[name]["video"])).integrated == pytest.approx(target, abs=1.0)
 
 
 @needs_ffmpeg
@@ -2661,6 +2682,31 @@ def test_a_voice_a_lesson_brings_speaks_it_in_its_language_with_kokoro_never_loa
     assert re.search(r"Stream #0:\d(\[0x\w+\])?\(fra\): Audio", probe.stderr), probe.stderr
     quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))
     assert quality["voice"]["words_timed"] == ["intro"]
+
+
+@needs_ffmpeg
+def test_a_long_spoken_line_is_cut_to_the_phrase_in_captions_vtt_each_cue_timed_by_its_words(
+    tmp_path: Path, chromium: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache" / "pageant")
+    line = "Sigrix is a marketplace for AI work: prompts, assistants, agents and more. You list what you built, and buyers pay for it."
+
+    async def run(s: Studio) -> None:
+        await s.say("long")
+
+    staged = _lesson(run=run, narration={"long": {"text": line}}, voice=_Tone(), music=None)
+    made = asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium))
+
+    written = (Path(made["bundle"]) / "captions.vtt").read_text(encoding="utf-8")
+    cues = [block.strip().split("\n")[2:] for block in written.split("\n\n")[1:] if block.strip()]
+    assert len(cues) == 2
+    assert all(len(row) <= 42 for cue in cues for row in cue) and all(len(cue) <= 2 for cue in cues)
+    assert " ".join(row for cue in cues for row in cue) == line
+    quality = json.loads((Path(made["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+    assert quality["captions"]["longest_cue"]["characters"] <= 84
+    assert quality["captions"]["fastest_cue"]["characters_a_second"] > 0
+    first, second = (block.split("\n")[1] for block in written.split("\n\n")[1:3])
+    assert first.split(" --> ")[1] == second.split(" --> ")[0], "a cue ends as the next starts"
 
 
 @pytest.mark.parametrize(
