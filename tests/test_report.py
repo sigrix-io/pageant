@@ -253,3 +253,24 @@ def test_the_report_names_the_longest_cue_and_the_fastest_in_characters_a_second
     assert built["captions"]["longest_cue"] == {"at": 5.0, "characters": 74, "text": " ".join(cues[1].text.split())}
     assert built["captions"]["fastest_cue"]["characters_a_second"] == 74.0
     assert "the longest cue 74 characters" in report.markdown(built, "x")
+
+
+def test_the_report_says_how_far_under_the_voice_the_music_sat() -> None:
+    built = report.build(
+        seconds=60.0,
+        fps=60,
+        size=(1920, 1080),
+        lines=[],
+        voiced=[],
+        runs=[3600],
+        chapters=[],
+        music={"level": 0.14, "speaking": -19.5, "between": -11.0},
+    )
+
+    assert built["music"] == {"level": 0.14, "speaking": -19.5, "between": -11.0}
+    text = report.markdown(built, "Music")
+    assert (
+        "| Music | 0.14 of the track, 19.5 dB under the voice while the voice speaks, 11 dB under the voice between lines |"
+        in text
+    )
+    assert "music" not in Recording().built(), "a recording with none says nothing of it"

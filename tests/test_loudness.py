@@ -75,6 +75,12 @@ def test_a_silent_mix_is_levelled_in_one_pass() -> None:
     assert loudness.second_pass(-16, silent) == "loudnorm=I=-16:TP=-2:LRA=11"
 
 
+def test_a_mix_of_a_few_ticks_is_raised_as_far_as_its_peak_leaves_room_not_levelled() -> None:
+    figures = {**loudness.measured(REPORT), "input_i": -50.27, "input_tp": -23.64}
+
+    assert loudness.second_pass(-16, figures) == "volume=21.64dB"
+
+
 def test_where_a_recording_plays_decides_its_level() -> None:
     assert loudness.target(None) == loudness.WEB, "the lesson's own recording, on a computer's screen"
     assert loudness.target(None, youtube=True) == loudness.YOUTUBE, "the YouTube cut"

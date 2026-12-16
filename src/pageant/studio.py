@@ -236,11 +236,16 @@ class Lesson:
     #: draws none, as the YouTube cut draws none; ``captions.vtt`` has every line either way.
     captions_drawn: bool = True
     #: What plays under the voice (``mixdown.py``): Pageant's own bed (``music.compose``) unless it says;
-    #: ``None`` for none; the path of an audio file, which is mixed from the video's start; or a function of
-    #: a length in seconds that returns the track, an array of shape ``(samples, 2)`` of floats between -1 and
-    #: 1 at 48 kHz, made as the bed is, for the mix puts every track under the voice at the bed's level.
-    #: A lesson with no narration has no sound, as it always had, unless it names music of its own.
+    #: ``None`` for none; ``music.Seeded()``, a bed of its own in another key and tempo, seeded by the lesson's
+    #: folder (``music.Seeded("words")`` by those words); the path of an audio file, which is mixed from the
+    #: video's start, looped to its length and faded out; or a function of a length in seconds that returns
+    #: the track, an array of shape ``(samples, 2)`` of floats between -1 and 1 at 48 kHz, made as the bed
+    #: is, for the mix puts every track under the voice at the bed's level. A lesson with no narration, no
+    #: click and no typing has no sound, as it always had, unless it names music of its own.
     music: Score = music.compose
+    #: How much of the music's track the mix keeps, 0.14 unless it says: the bed sits 17 dB under full scale
+    #: at it. Over 0 and up to 1; ``music=None`` is none. The report says how far under the voice it sat.
+    music_level: float = mixdown.MUSIC_LEVEL
     #: How deep the voice presses the music down, as a multiple of a tutorial's: 1, which takes a steady tone
     #: about 4 dB lower while a line is spoken; 0.5 about half as far, for a film whose music is the point;
     #: 0 not at all, up to 6 (``mixdown.py``).
@@ -275,6 +280,7 @@ class Lesson:
             if line.get("file") and not Path(line["file"]).is_file():
                 raise ValueError(f"The line {key!r} names the file {line['file']}, which is not there.")
         mixdown.check_duck(self.duck)
+        mixdown.check_level(self.music_level)
         if not (self.music is None or callable(self.music) or isinstance(self.music, str | os.PathLike)):
             raise TypeError(
                 "A lesson's music is None, the path of an audio file, or a function of a length in seconds "
@@ -377,6 +383,8 @@ class Studio:
     #: When the voice spoke each line: its start and its end, in seconds of the video.
     voiced: list[tuple[float, float]] = field(default_factory=list)
     clicks: list[float] = field(default_factory=list)
+    #: When each key was typed (``Studio.type``), which the mix gives a soft tick.
+    keys: list[float] = field(default_factory=list)
     marks: list[timeline.Mark] = field(default_factory=list)
     voice_until: float = 0.0
     #: Where the pointer is: the middle of the screen until a step moves it.
@@ -1054,6 +1062,7 @@ class Studio:
                 else:
                     await self.page.keyboard.type(key)
                 typed += 1
+                self.keys.append(self.clock())
                 await self.film.until(first + typed * each)
 
     async def paste(self, locator: Locator, text: str) -> None:
@@ -1165,6 +1174,7 @@ async def _staged(
                     # Setup is not part of the video: nothing it did is on its timeline.
                     studio.captions.clear()
                     studio.clicks.clear()
+                    studio.keys.clear()
                     studio.marks.clear()
                     studio.spoken.clear()
                     studio.spoken_only.clear()
@@ -1224,11 +1234,12 @@ def _headline(lesson: Lesson) -> str:
     return ": ".join(part for part in (lesson.title.get("kicker"), lesson.title.get("title")) if part)
 
 
-def _has_sound(lesson: Lesson) -> bool:
-    """Whether the lesson's video has sound: lines to speak, or music of its own. A lesson with no lines and
-    the bed it has unless it says has none, as it always had, and ``None`` is no music."""
+def _has_sound(lesson: Lesson, *, ticks: bool = False) -> bool:
+    """Whether the lesson's video has sound: lines to speak, a click or a key typed to hear (``ticks``), or
+    music of its own. A lesson with none of it, and the bed it has unless it says, has none, as it always
+    had; ``None`` is no music, and a lesson's clicks and typing are heard without it."""
 
-    return bool(lesson.narration) or (lesson.music is not None and lesson.music is not music.compose)
+    return bool(lesson.narration) or ticks or (lesson.music is not None and lesson.music is not music.compose)
 
 
 def _speaker(lesson: Lesson) -> narrate.Speaker:
@@ -1372,7 +1383,7 @@ async def record(
     # is read at FPS (``film.concat``).
     (work / "frames.txt").write_text(concat(shots), encoding="utf-8")
     mp4 = folder / bundle.VIDEO
-    sound = _has_sound(lesson)
+    sound = _has_sound(lesson, ticks=bool(studio.clicks or studio.keys))
     # Where the recording plays decides its level, unless the lesson chose one (``loudness.target``).
     level = loudness.target(lesson.loudness, youtube=youtube, upright=lesson.screen.upright)
     picture = work / "picture.mp4" if sound else mp4
@@ -1385,8 +1396,9 @@ async def record(
         *("-c:v", "libx264", "-preset", "slow", "-crf", "20", *KEYFRAMES, *PICTURE_TAGS, "-movflags", "+faststart"),
         str(picture),
     )
+    bed = None
     if sound:
-        mixdown.mix(
+        bed = mixdown.mix(
             list(studio.spoken),
             list(studio.clicks),
             seconds,
@@ -1394,8 +1406,11 @@ async def record(
             mp4,
             work,
             level,
-            music=lesson.music,
+            music=lesson.music.named(lesson.slug) if isinstance(lesson.music, music.Seeded) else lesson.music,
             duck=lesson.duck,
+            level=lesson.music_level,
+            keys=list(studio.keys),
+            voiced=list(studio.voiced),
         )
 
     captions = [
@@ -1438,6 +1453,7 @@ async def record(
         chapters=[(part.start, part.text) for part in parts],
         loudness=report.measure_loudness(mp4) if sound else None,
         target=level if sound else None,
+        music=({"level": lesson.music_level, **bed._asdict()} if bed is not None else None),
         timed={key: clip.timed for key, clip in studio.clips.items()},
         encoding=report.measure_picture(mp4),
         cues=captions,
@@ -1454,6 +1470,7 @@ async def record(
         "captions": len(captions),
         "spoken": len(studio.spoken),
         "clicks": len(studio.clicks),
+        "keys": len(studio.keys),
         "chapters": [f"{timeline.clock_time(part.start)} {part.text}" for part in parts],
         "report": str(folder / report.MARKDOWN),
         **({"thumbnail": str(folder / bundle.THUMBNAIL)} if (folder / bundle.THUMBNAIL).is_file() else {}),

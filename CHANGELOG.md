@@ -38,6 +38,16 @@ described in `VERSIONING.md`.
   lists every candidate with the one taken, a person can name another by id, and a plan can require every
   clip to be named. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's
   limit stops the run and says when it lifts; `credits.json` names every clip's source, page and maker.
+- `music.Seeded()` as a lesson's `music`: Pageant's bed in another key and at another tempo, drawn from the
+  lesson's folder (`Seeded("words")`: from those words), so two lessons differ and one is the same each
+  time. `Lesson.music_level` (0.14 unless it says) is how much of the track the mix keeps, and the report
+  says how far under the voice the music sat while a line was spoken and between lines.
+- Each key typed is logged and mixed as a soft synthesised tick. A lesson with no narration is mixed too,
+  for its clicks, its typing and its music.
+
+### Changed
+
+- A music file is looped to the video's length and faded out at its end; it played once before.
 
 ### Changed
 

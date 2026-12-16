@@ -14,6 +14,7 @@ The bed takes numpy, which only the record extra installs: without it these are 
 
 from __future__ import annotations
 
+import math
 import os
 import wave
 from pathlib import Path
@@ -193,3 +194,46 @@ def test_a_track_of_stereo_floats_is_taken_as_it_is() -> None:
 
     assert music.checked(track) is track
     assert music.checked(track.tolist()).shape == (480, 2), "a list of rows is an array"
+
+
+def test_a_seeded_bed_is_in_a_key_and_at_a_tempo_its_seed_draws_and_never_the_beds_own() -> None:
+    seeds = [f"lesson-{number}" for number in range(300)]
+    tunings = {seed: music.tuning(seed) for seed in seeds}
+
+    assert tunings["lesson-1"] == music.tuning("lesson-1"), "the same words, the same key and tempo"
+    assert {t.shift for t in tunings.values()} == set(range(-5, 7)), "every key from five under D to six over"
+    assert min(t.bpm for t in tunings.values()) >= 66 and max(t.bpm for t in tunings.values()) <= 96
+    assert all((t.shift, t.bpm) != (music.BED.shift, music.BED.bpm) for t in tunings.values())
+    assert len({t.seed for t in tunings.values()}) == len(seeds)
+
+
+def test_the_beds_own_tuning_is_the_key_tempo_and_seed_it_always_had() -> None:
+    assert (music.BED.shift, music.BED.bpm, music.BED.seed) == (0, 80, 7)
+    assert music.BED.beat == music.BEAT and music.BED.chord_seconds == music.CHORD_SECONDS
+
+
+def test_two_lessons_with_the_seeded_bed_differ_and_each_is_the_same_on_a_second_recording() -> None:
+    one, other = music.Seeded().named("lesson-one"), music.Seeded().named("lesson-two")
+
+    first = one(30)
+    assert first.shape == (30 * music.RATE, 2)
+    assert (first == one(30)).all(), "recorded again, it is the same"
+    assert not (first == other(30)).all(), "another lesson's is not"
+    assert not (first == music.compose(30)).all(), "and neither is the bed's own"
+    assert abs(float(abs(first).max()) - 10 ** (-1 / 20)) < 1e-9, "at the bed's own peak"
+    assert abs(first[0]).max() == 0 and abs(first[-1]).max() < 1e-3, "starting and ending silent, as the bed does"
+
+
+def test_a_seeded_bed_names_its_seed_by_the_folder_unless_it_has_words_of_its_own() -> None:
+    assert music.Seeded().named("a") == music.Seeded("a")
+    assert music.Seeded("words").named("a") == music.Seeded("words")
+    with pytest.raises(ValueError, match="seeded by its lesson's folder"):
+        music.Seeded()(10)
+
+
+def test_a_seeded_beds_sections_are_as_long_as_its_tempo_makes_them() -> None:
+    slow = music.tuning("slow")
+    sections = music.plan(100, seed=slow.seed, section_seconds=4 * slow.chord_seconds)
+
+    assert len(sections) == math.ceil(100 / (4 * slow.chord_seconds))
+    assert sections[0].chords == music.PROGRESSIONS[0], "it opens on the bed's own progression, in its key"
