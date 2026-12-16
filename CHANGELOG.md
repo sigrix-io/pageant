@@ -6,6 +6,16 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- `captions.vtt` is cut to the phrase: no cue is over two lines of 42 characters. `timeline.cut` cuts a spoken
+  line at a sentence's end, then a comma, colon or semicolon, then the gap nearest the middle, and not after
+  "a", "the", "to" or "of" where another cut is as good; `timeline.phrases` times each cue by its words (it starts
+  as its first word is said, and ends as the next starts or a breath after its last word), or by its share of
+  the characters where a line has no word times. The captions drawn into the picture are unchanged.
+- The report names the longest cue and the fastest in characters a second (`captions.longest_cue`,
+  `captions.fastest_cue`).
+
 ### Added
 
 - `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
