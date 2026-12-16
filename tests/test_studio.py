@@ -1946,6 +1946,13 @@ def test_a_film_has_sound_when_it_has_lines_to_speak_or_music_of_its_own(
     assert studio._has_sound(_lesson(narration=narration, music=given)) is sound
 
 
+@pytest.mark.parametrize("given", [music.compose, None, music.Seeded()], ids=["the bed", "no music", "a seeded bed"])
+def test_a_film_with_no_lines_has_sound_for_its_clicks_and_its_typing(given: music.Score) -> None:
+    lesson = _lesson(music=given)
+
+    assert studio._has_sound(lesson, ticks=True), "a click or a key typed is heard, whatever plays under it"
+
+
 def _calls_of(seen: dict[str, Any]) -> list[float]:
     """The times the page was drawn at, in the order it was called with them."""
 
@@ -2406,6 +2413,24 @@ def test_a_recording_opens_on_its_title_card_and_has_it_for_its_poster_unless_th
 
 
 @needs_ffmpeg
+def test_a_film_with_no_voice_has_its_clicks_and_its_typing_for_its_sound(tmp_path: Path, chromium: str | None) -> None:
+    async def run(s: Studio) -> None:
+        await s.card(None)
+        await s.page.goto(s.page.url + "bar")
+        await s.arrive("**/bar")
+        await s.type(s.page.locator("#notes"), "abc")
+        await s.sleep(500)
+
+    staged = _lesson(run=run, music=None)
+
+    made = asyncio.run(studio.record(staged, tmp_path, chromium=chromium))
+
+    video = Path(made["video"])
+    assert (made["keys"], _has_audio(video)) == (3, True), "an audio stream with the ticks in it, and no music"
+    assert report.measure_loudness(video).true_peak > -6, "a few ticks, raised as far as their peak leaves room"
+
+
+@needs_ffmpeg
 def test_a_film_with_music_of_its_own_and_no_voice_has_that_music_for_its_sound(
     tmp_path: Path, chromium: str | None
 ) -> None:
@@ -2472,7 +2497,10 @@ def test_a_voiced_film_is_spoken_in_its_blend_and_mixed_with_the_music_and_the_d
     assert [voice.shares for voice in voices] == [{"am_michael": 0.4, "am_onyx": 0.6}], (
         "the lines are spoken in the blend"
     )
-    assert mixes == [{"music": _score, "duck": 0.5}], "the mix is given the music and the duck the lesson names"
+    [given] = mixes
+    assert (given["music"], given["duck"], given["level"]) == (_score, 0.5, mixdown.MUSIC_LEVEL), (
+        "the mix is given the music, the duck and the level the lesson names"
+    )
     assert (made["spoken"], _has_audio(Path(made["video"]))) == (1, True)
 
 

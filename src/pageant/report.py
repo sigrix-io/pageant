@@ -8,6 +8,8 @@ against the frames the film kept.
 - **Loudness**: the mix's integrated loudness and its true peak, against the lesson's target
   (``LOUDNESS_TOLERANCE``) and the ceiling a player's own processing leaves room under
   (``TRUE_PEAK_MAX``).
+- **The music**: where the lesson plays any, how much of the track the mix keeps (``Lesson.music_level``)
+  and how far under the voice it sat, in dB, while a line was spoken and between lines.
 - **A caption held past its voice**: a line still on screen ``PAST_VOICE`` seconds after its voice
   and the breath after it have ended, which a viewer sits through as dead air.
 - **No voice**: the longest stretch between the first line and the end of the last with nothing
@@ -147,6 +149,7 @@ def build(
     chapters: Sequence[tuple[float, str]],
     loudness: Loudness | None = None,
     target: float | None = None,
+    music: Mapping[str, float | None] | None = None,
     timed: Mapping[str, bool] | None = None,
 ) -> dict[str, Any]:
     """The report on a recording ``seconds`` long, from its log.
@@ -155,6 +158,7 @@ def build(
     order (the film's shots), and ``chapters`` each chapter's start and title. A ``size`` taller than
     it is wide is a vertical video, held to a Short's rules. ``timed`` is, for each spoken line by its key,
     whether the voice timed its words (``True``) or the line's time was shared over them (``False``).
+    ``music`` is what the mix kept and how far under the voice it sat: ``level``, ``speaking`` and ``between``.
     """
 
     found: list[str] = []
@@ -176,6 +180,9 @@ def build(
             )
         if loudness.true_peak > TRUE_PEAK_MAX:
             found.append(f"The mix's true peak is {loudness.true_peak:g} dBTP, over {TRUE_PEAK_MAX:g}.")
+
+    if music is not None:
+        report["music"] = dict(music)
 
     past = sorted(
         ((line.end - line.start - line.spoken, line) for line in lines if line.spoken > 0), key=lambda pair: -pair[0]
@@ -292,6 +299,13 @@ def markdown(report: dict[str, Any], title: str) -> str:
         rows.append(("Loudness", f"{sound['integrated']:g} LUFS{target}, true peak {sound['true_peak']:g} dBTP"))
     captions = report["captions"]
     worst = captions["longest_past_voice"][0] if captions["longest_past_voice"] else None
+    if report.get("music"):
+        heard = report["music"]
+        parts = [f"{heard['level']:g} of the track"]
+        for label, key in (("while the voice speaks", "speaking"), ("between lines", "between")):
+            if heard.get(key) is not None:
+                parts.append(f"{-heard[key]:g} dB under the voice {label}")
+        rows.append(("Music", ", ".join(parts)))
     rows.append(
         (
             "Captions",

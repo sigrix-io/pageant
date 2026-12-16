@@ -23,6 +23,8 @@ YOUTUBE = -14.0
 #: The loudness range loudnorm aims for, and the true peak it keeps the mix under, in dB.
 RANGE = 11.0
 TRUE_PEAK = -2.0
+#: Under this many LUFS a mix is too quiet for loudnorm to level: a few ticks and nothing else.
+QUIET = -45.0
 #: What the first pass prints, by name, that the second is handed.
 MEASURED = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
 
@@ -53,11 +55,16 @@ def measured(report: str) -> dict[str, float]:
 def second_pass(target: float, figures: Mapping[str, float]) -> str:
     """The filter that sets the mix to ``target`` from what the first pass measured.
 
-    A mix with nothing to measure (silence reads ``-inf``) is set by one pass, as it would have been.
+    A mix with nothing to measure (silence reads ``-inf``) is set by one pass, as it would have been, and
+    one under ``QUIET`` is raised as far as its true peak leaves room.
     """
 
     if not all(math.isfinite(figures[name]) for name in MEASURED):
         return f"loudnorm=I={target:g}:TP={TRUE_PEAK:g}:LRA={RANGE:g}"
+    if figures["input_i"] < QUIET:
+        # Barely a sound (a few keys' ticks): loudnorm's limiter turns it to NaN, so it is raised as far as
+        # its peak leaves room, and no further.
+        return f"volume={TRUE_PEAK - figures['input_tp']:g}dB"
     return (
         f"loudnorm=I={target:g}:TP={TRUE_PEAK:g}:LRA={RANGE:g}"
         f":measured_I={figures['input_i']:g}:measured_TP={figures['input_tp']:g}"
@@ -66,4 +73,4 @@ def second_pass(target: float, figures: Mapping[str, float]) -> str:
     )
 
 
-__all__ = ["MEASURED", "RANGE", "TRUE_PEAK", "WEB", "YOUTUBE", "first_pass", "measured", "second_pass"]
+__all__ = ["MEASURED", "RANGE", "TRUE_PEAK", "QUIET", "WEB", "YOUTUBE", "first_pass", "measured", "second_pass"]

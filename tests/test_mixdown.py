@@ -18,7 +18,7 @@ import os
 import shutil
 import subprocess
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -147,7 +147,12 @@ def _floats(path: Path) -> np.ndarray:
 
 
 def _mixed(
-    folder: Path, voiced: bool = True, seconds: float = SECONDS, voice_at: float = VOICE_AT, **options: Any
+    folder: Path,
+    voiced: bool = True,
+    seconds: float = SECONDS,
+    voice_at: float = VOICE_AT,
+    clicks: Sequence[float] = (),
+    **options: Any,
 ) -> tuple[Path, np.ndarray]:
     """``mixdown.mix`` in ``folder`` of a voice speaking from 3 s to 7 s of a 10 s video, as ``options`` say
     (or from ``voice_at`` in a video of ``seconds``); the video it made, and the mix as it was before it was
@@ -158,8 +163,21 @@ def _mixed(
     work.mkdir()
     out = folder / "out.mp4"
     voice = [(voice_at, _voice(folder / "voice.wav"))] if voiced else []
-    mixdown.mix(voice, [], seconds, _picture(folder / "picture.mp4", seconds), out, work, **options)
+    mixdown.mix(voice, clicks, seconds, _picture(folder / "picture.mp4", seconds), out, work, **options)
     return out, _floats(work / "mix.wav")
+
+
+def _heard(folder: Path, **options: Any) -> mixdown.BedLevel | None:
+    """What ``mixdown.mix`` says of how far under the voice the music sat, for the voice of ``_mixed``."""
+
+    folder.mkdir(exist_ok=True)
+    work = folder / "work"
+    work.mkdir()
+    voice = [(VOICE_AT, _voice(folder / "voice.wav"))]
+    spans = [(VOICE_AT, VOICE_AT + VOICE_FOR)]
+    return mixdown.mix(
+        voice, [], SECONDS, _picture(folder / "picture.mp4"), folder / "out.mp4", work, voiced=spans, **options
+    )
 
 
 def _level(mix: np.ndarray, hz: float, start: float, stop: float) -> float:
@@ -277,6 +295,33 @@ def test_music_shorter_than_the_film_plays_once_and_the_film_goes_on_without_it(
 
 
 @needs_ffmpeg
+def test_music_given_as_a_file_shorter_than_the_film_is_looped_and_faded_out_at_its_end(tmp_path: Path) -> None:
+    track = tmp_path / "loop.wav"
+    _write(track, _tone(3.0)[:, 0], RATE)
+
+    _, mix = _mixed(tmp_path / "mixed", voiced=False, music=track)
+
+    assert _level(mix, MUSIC_HZ, 5.0, 6.5) > HEARD, "it plays again once it is over"
+    assert _level(mix, MUSIC_HZ, 8.0, 9.5) > HEARD
+    assert _level(mix, MUSIC_HZ, 10.0, 10.9) < _level(mix, MUSIC_HZ, 5.0, 6.5) - 12, "and fades out at the end"
+    assert len(mix) == pytest.approx((SECONDS + 1) * RATE, abs=RATE // 10)
+
+
+@needs_ffmpeg
+def test_a_film_shorter_than_the_fade_is_faded_over_half_of_it(tmp_path: Path) -> None:
+    track = tmp_path / "loop.wav"
+    _write(track, _tone(5.0)[:, 0], RATE)
+    bed = mixdown._bed(track, 2.0, tmp_path)
+
+    assert bed is not None
+    with wave.open(str(bed), "rb") as clip:
+        samples = np.frombuffer(clip.readframes(clip.getnframes()), "<i2")
+    assert len(samples) == 2 * 2 * RATE
+    assert abs(samples[: RATE // 2]).max() > 20_000, "the first half is at its level"
+    assert abs(samples[-2_000:]).max() < 1_000, "and the end has faded away"
+
+
+@needs_ffmpeg
 @pytest.mark.parametrize("seconds", [0.5, 2, 3])
 def test_a_narrated_video_of_a_few_seconds_is_mixed_under_the_bed(tmp_path: Path, seconds: float) -> None:
     # The bed is asked for the video's length and a second more, and raised under four seconds (#8759 in
@@ -326,3 +371,95 @@ def test_a_duck_the_mix_cannot_make_is_refused_before_anything_is_written(tmp_pa
         mixdown.mix([], [], 2, tmp_path / "picture.mp4", tmp_path / "out.mp4", work, duck=7)
 
     assert list(work.iterdir()) == []
+
+
+def test_the_graph_keeps_the_share_of_the_music_a_lesson_asks_for_and_no_other_part_changes() -> None:
+    assert "volume=0.3[bed]" in mixdown.graph(level=0.3)
+    assert mixdown.graph(level=mixdown.MUSIC_LEVEL) == mixdown.GRAPH
+    assert mixdown.graph(level=0.3).replace("volume=0.3", "volume=0.14") == mixdown.GRAPH
+
+    ducked = mixdown.bed_graph(duck=2, level=0.3)
+    assert ducked.startswith("[0:a]") and ducked.endswith("[ducked]")
+    assert "volume=0.3[bed]" in ducked and "threshold=0.025:" in ducked and "amix" not in ducked
+
+
+@pytest.mark.parametrize("level", [0.01, 0.14, 1])
+def test_a_level_that_keeps_some_of_the_track_is_taken(level: float) -> None:
+    assert mixdown.check_level(level) == level
+
+
+@pytest.mark.parametrize("level", [0, -0.1, 1.01, float("nan"), float("inf")])
+def test_a_level_that_keeps_none_or_more_than_the_track_is_refused(level: float) -> None:
+    with pytest.raises(ValueError, match=r"over 0 and up to 1 \(``music=None`` is none\)"):
+        mixdown.check_level(level)
+
+
+def test_a_key_is_a_soft_tick_quieter_and_shorter_than_a_click_and_not_the_same_each_time() -> None:
+    rng = np.random.default_rng(4)
+    ticks = [mixdown.key_sound(rng) for _ in range(20)]
+    click = mixdown.click_sound(False, np.random.default_rng(3))
+
+    assert all(len(tick) == int(0.02 * RATE) < len(click) for tick in ticks)
+    assert all(0.03 < np.abs(tick).max() < 0.08 for tick in ticks)
+    assert max(np.abs(tick).max() for tick in ticks) < np.abs(click).max()
+    assert len({round(float(np.abs(tick).max()), 4) for tick in ticks}) > 10
+    assert (mixdown.key_sound(np.random.default_rng(4)) == ticks[0]).all(), "the same seed, the same tick"
+
+
+def test_how_far_under_the_voice_the_music_sat_is_read_by_the_second_the_voice_spoke() -> None:
+    quiet, loud = 10 ** (-40 / 20), 10 ** (-30 / 20)
+    stem = np.full((4 * RATE, 2), loud)
+    stem[RATE : 2 * RATE] = quiet
+
+    heard = mixdown.bed_level(stem, [(1.0, 2.0)])
+
+    assert heard.speaking == pytest.approx(-40 - mixdown.VOICE_RMS_DB, abs=0.1)
+    assert heard.between == pytest.approx(-30 - mixdown.VOICE_RMS_DB, abs=0.1)
+    assert mixdown.bed_level(stem, []).speaking is None, "no one spoke"
+    assert mixdown.bed_level(stem, [(0.0, 4.0)]).between is None, "no pause"
+
+
+@needs_ffmpeg
+def test_the_music_is_kept_at_the_share_a_lesson_asks_for(tmp_path: Path) -> None:
+    _, half = _mixed(tmp_path / "half", voiced=False, music=lambda seconds: _tone(seconds), level=0.07)
+    _, whole = _mixed(tmp_path / "whole", voiced=False, music=lambda seconds: _tone(seconds))
+
+    assert _level(whole, MUSIC_HZ, 1.0, 5.0) - _level(half, MUSIC_HZ, 1.0, 5.0) == pytest.approx(6.0, abs=0.5)
+
+
+@needs_ffmpeg
+def test_the_mix_says_how_far_under_the_voice_the_music_sat_while_it_spoke_and_between_lines(tmp_path: Path) -> None:
+    heard = _heard(tmp_path, music=lambda seconds: _tone(seconds))
+
+    assert heard is not None and heard.speaking is not None and heard.between is not None
+    # A tone of 0.9 kept at 0.14 is about -20 dBFS in power, and the voice is at -20: the music sat about even
+    # with the voice between lines, before the voice pressed it down.
+    assert heard.speaking < heard.between - 2, "the voice ducks the music"
+    assert -30 < heard.between < 0
+
+
+@needs_ffmpeg
+def test_a_mix_with_no_music_says_nothing_of_it(tmp_path: Path) -> None:
+    assert _heard(tmp_path, music=None) is None
+
+
+@needs_ffmpeg
+def test_each_key_typed_is_heard_as_a_tick_where_it_was_typed_and_nowhere_else(tmp_path: Path) -> None:
+    keys = [1.0 + 0.1 * index for index in range(8)]
+
+    _, mix = _mixed(tmp_path, voiced=False, music=None, keys=keys)
+
+    def rms(start: float, stop: float) -> float:
+        return float(np.sqrt(np.mean(mix[int(start * RATE) : int(stop * RATE)] ** 2)))
+
+    assert rms(1.0, 1.9) > 10 * max(rms(3.0, 5.0), 1e-9), "ticks at the keys, and none where there were none"
+    assert rms(1.0, 1.9) > 1e-3
+
+
+@needs_ffmpeg
+def test_a_film_with_no_voice_and_no_music_is_mixed_for_its_clicks(tmp_path: Path) -> None:
+    out, mix = _mixed(tmp_path, voiced=False, music=None, clicks=[2.0, 4.0])
+
+    assert out.is_file()
+    assert np.abs(mix[int(2.0 * RATE) : int(2.2 * RATE)]).max() > 0.05, "the click is in it"
+    assert np.abs(mix[int(3.0 * RATE) : int(3.5 * RATE)]).max() == 0, "and nothing else"

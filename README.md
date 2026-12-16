@@ -128,7 +128,8 @@ A `Lesson` holds:
 | `title_card` | whether the video opens on the title card: `True`; `False` opens on the page, and the poster is the video's first frame (below) |
 | `pointer` | whether the pointer is drawn, and the ripple a click makes: `True`; `False` draws neither, and the mouse is not moved until a step moves it (below) |
 | `captions_drawn` | whether captions are drawn into the picture: `True`; `False` draws none, and `captions.vtt` still has every line (below) |
-| `music` | what plays under the voice: Pageant's own bed unless it says; `None` for none; the path of an audio file; or a function of a length in seconds that returns the track, an array of shape `(samples, 2)` at 48 kHz (below) |
+| `music` | what plays under the voice: Pageant's own bed unless it says; `None` for none; `music.Seeded()`, a bed in another key and tempo drawn from the lesson's folder; the path of an audio file; or a function of a length in seconds that returns the track, an array of shape `(samples, 2)` at 48 kHz (below) |
+| `music_level` | how much of the music's track the mix keeps: 0.14 unless it says, over 0 and up to 1; the report says how far under the voice it sat (below) |
 | `duck` | how far the voice presses the music down, as a multiple of a tutorial's: 1 unless it says; 0.5 about half as far; 0 not at all; up to 6 (below) |
 | `page_clock` | a function on the page, such as `"window.render"`, that the film calls with the video's time before every frame, so a page drawn from its time is filmed frame by frame; unset, the page runs on the film's time as a product's does (below) |
 
@@ -269,7 +270,10 @@ LESSON = Lesson(
     title_card=False,  # opens on the page, whose first frame is the poster
     pointer=False,  # no cursor, and no ripple where a step clicks
     captions_drawn=False,  # none drawn into the picture; captions.vtt still has every line
-    music=Path("score.wav"),  # a file; None for none; or a function of a length in seconds
+    music=Path(
+        "score.wav"
+    ),  # a file; None for none; Seeded() for a bed of its own; or a function of a length in seconds
+    music_level=0.1,  # keep 0.1 of the track, not the 0.14 a tutorial's has
     duck=0.4,  # the voice presses the music 0.4 times as far down as a tutorial's
     voice={"am_onyx": 0.6, "am_michael": 0.4},  # a blend of two voices
     page_clock="window.render",  # the page is drawn from the video's time, a frame at a time
@@ -280,12 +284,23 @@ LESSON = Lesson(
   pointer moves no mouse until a step does, and its steps still click. A lesson with no title card
   opens on the page, so a step that wants a card calls `s.card` itself. `title` is still the video's
   name in its file and its report.
-- **`music`** is mixed under the voice at the level the bed is, from the video's start. A file is
-  anything ffmpeg reads, cut at the video's end; a track shorter than the video plays once, and is
-  not looped. A function is called once, with the seconds the video lasts and a second more, and
-  returns floats between -1 and 1 in an array of shape `(samples, 2)`, stereo at 48 kHz, made for that
-  level as the bed is (near full scale), or the recording stops with what is wrong with it. A lesson with no narration has no sound, as it always had
-  none, unless it names music of its own; `music=None` with narration is the voice alone.
+- **`music`** is mixed under the voice, from the video's start, at `music_level` of the track. A file is
+  anything ffmpeg reads, looped to the video's length and faded out over its last four seconds (or half
+  the video, if it is shorter). A function is called once, with the seconds the video lasts and a second
+  more, and returns floats between -1 and 1 in an array of shape `(samples, 2)`, stereo at 48 kHz, made
+  for that level as the bed is (near full scale), or the recording stops with what is wrong with it; a
+  track shorter than the video plays once. `music=music.Seeded()` is Pageant's bed in another key (from five
+  semitones under D major to six over it) and at another tempo (66 to 96 bpm), drawn from the lesson's
+  folder: two lessons differ, and one lesson sounds the same each time it is recorded. `Seeded("words")` is
+  drawn from those words instead. `music=None` is no music. Nothing but what `music.py` makes ships with
+  Pageant, no recording and no sample, and **whose licence a file is under is the lesson's own business**.
+- **`music_level`** is how much of the track the mix keeps, 0.14 unless it says (a full-scale track sits
+  17 dB under full scale). The report's `music` says how far under the voice the music sat, in dB, while a
+  line was spoken and between lines, as the mix heard it.
+- **Typing and clicks.** Each key `Studio.type` types is a soft tick, made as a click is (synthesised, nothing
+  sampled), and heard beside the clicks. A lesson with no narration is mixed too where it has a click or a
+  key typed to hear, or music of its own: its clicks, its typing and its music. One with none of them has no
+  sound, as it always had, and `music=None` with narration is the voice alone.
 - **`duck`** is how far the voice presses the music down, as a multiple of a tutorial's: 1 takes a
   steady tone about 4 dB lower while a line is spoken, 0.5 about half as far, 0 not at all, and each
   more deepens it, to 6.

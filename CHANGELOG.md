@@ -6,6 +6,19 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+
+- `music.Seeded()` as a lesson's `music`: Pageant's bed in another key and at another tempo, drawn from the
+  lesson's folder (`Seeded("words")`: from those words), so two lessons differ and one is the same each
+  time. `Lesson.music_level` (0.14 unless it says) is how much of the track the mix keeps, and the report
+  says how far under the voice the music sat while a line was spoken and between lines.
+- Each key typed is logged and mixed as a soft synthesised tick. A lesson with no narration is mixed too,
+  for its clicks, its typing and its music.
+
+### Changed
+
+- A music file is looped to the video's length and faded out at its end; it played once before.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

@@ -10,6 +10,10 @@ takes a new figure each section and now and then rests for one, with a synthetic
 of it. 48 kHz stereo, peaking at -1 dBFS; mixdown.py ducks it under the voice. The same length
 always gives the same track.
 
+A lesson that wants a bed of its own makes it ``Seeded`` (``Lesson.music``): the same instruments and
+the same shape, in another key and at another tempo, drawn from a seed (by default the lesson's folder),
+so two lessons differ and one lesson always sounds the same.
+
 ``compose`` is also what a lesson's music is, by default (``Lesson.music``): a function of a length
 in seconds that returns the track, an array of shape ``(samples, 2)`` of floats between -1 and 1. A
 lesson that wants other music names the path of an audio file, or a function of its own that makes
@@ -19,6 +23,7 @@ makes to the shape the mix takes.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import random
@@ -80,7 +85,7 @@ class Section:
     shape: tuple[int, ...]
 
 
-def plan(seconds: float) -> list[Section]:
+def plan(seconds: float, *, seed: int = 7, section_seconds: float = SECTION_SECONDS) -> list[Section]:
     """The sections a bed of ``seconds`` plays: the same for the same length, and a longer bed
     begins with a shorter one's sections, so a lesson that grows keeps the music it had.
 
@@ -88,10 +93,11 @@ def plan(seconds: float) -> list[Section]:
     others, which go round in a shuffled order that does not start with the one that played last.
     Each section's figure is one its progression did not play its last two times, nor the section
     before it. After the first two sections, the arpeggio rests for one now and then, with at least
-    two sections between rests.
+    two sections between rests. ``seed`` and ``section_seconds`` are the bed's own unless a seeded
+    bed (``Seeded``) is planned: its seed, and its sections' length at its tempo.
     """
 
-    generator = random.Random(7)  # noqa: S311 -- the music's choices, which only need to be the same each time
+    generator = random.Random(seed)  # noqa: S311 -- the music's choices, which only need to be the same each time
 
     def pick(count: int) -> int:
         # Only random() is held to the same sequence from one Python to the next, so every choice
@@ -104,7 +110,7 @@ def plan(seconds: float) -> list[Section]:
     played: dict[int, list[tuple[int, int]]] = {}
     last: tuple[int, int] | None = None
     since = 2  # sections since the arpeggio last rested
-    for index in range(max(1, math.ceil(seconds / SECTION_SECONDS))):
+    for index in range(max(1, math.ceil(seconds / section_seconds))):
         if index % 2 == 0:
             progression = 0
         else:
@@ -128,6 +134,43 @@ def plan(seconds: float) -> list[Section]:
         played.setdefault(progression, []).append(figure)
         last, since = figure, 0 if rest else since + 1
     return sections
+
+
+@dataclass(frozen=True)
+class Tuning:
+    """What a bed is played in: ``shift`` semitones from D major, ``bpm`` beats a minute, and the seed
+    of every choice the plan and the instruments make. ``BED`` is the bed's own."""
+
+    shift: int = 0
+    bpm: float = 80
+    seed: int = 7
+
+    @property
+    def beat(self) -> float:
+        return 60 / self.bpm
+
+    @property
+    def chord_seconds(self) -> float:
+        return 8 * self.beat
+
+
+#: The bed every lesson has unless it says: D major at 80 bpm, from a generator seeded with 7.
+BED = Tuning()
+
+
+def tuning(seed: str) -> Tuning:
+    """The key, tempo and seed a bed seeded by ``seed`` is played in.
+
+    Taken from a hash of the words, which is the same on every machine and Python: from five semitones
+    under D major to six over it, at 66 to 96 bpm, and never the bed's own pair (D major at 80), so a
+    seeded bed is another bed whatever the seed.
+    """
+
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    shift, bpm = digest[0] % 12 - 5, 66 + digest[1] % 31
+    if (shift, bpm) == (BED.shift, BED.bpm):
+        bpm += 4
+    return Tuning(shift, bpm, int.from_bytes(digest[2:10], "big"))
 
 
 def hz(note: float) -> float:
@@ -207,32 +250,42 @@ def reverb(signal: np.ndarray, rng: np.random.Generator, seconds: float = 3.2, w
     return out
 
 
-def compose(seconds: float) -> np.ndarray:
-    rng = np.random.default_rng(7)
+def compose(seconds: float, played: Tuning = BED) -> np.ndarray:
+    """The bed for ``seconds``: Pageant's own unless ``played`` is another ``Tuning`` (a seeded bed's)."""
+
+    rng = np.random.default_rng(played.seed)
+    beat, chord_seconds = played.beat, played.chord_seconds
     total = int(seconds * RATE)
     pad = np.zeros((total + 4 * RATE, 2))
     bass = np.zeros_like(pad)
     arpeggio = np.zeros_like(pad)
-    intro, outro = 2 * CHORD_SECONDS, seconds - CHORD_SECONDS
-    chords = [(name, section) for section in plan(seconds) for name in section.chords]
+    intro, outro = 2 * chord_seconds, seconds - chord_seconds
+    sections = plan(seconds, seed=played.seed, section_seconds=4 * chord_seconds)
+    chords = [(name, section) for section in sections for name in section.chords]
     for index, (name, section) in enumerate(chords):
-        at = index * CHORD_SECONDS
+        at = index * chord_seconds
         if at >= seconds:
             break
-        length = CHORD_SECONDS + 2.2  # each chord rings on into the next
+        length = chord_seconds + 2.2  # each chord rings on into the next
         for note in CHORDS[name]:
-            add(pad, pad_note(note, length, rng) * envelope(int(length * RATE), 1.6, 2.4)[:, None], at, 0.16)
+            add(
+                pad,
+                pad_note(note + played.shift, length, rng) * envelope(int(length * RATE), 1.6, 2.4)[:, None],
+                at,
+                0.16,
+            )
         t = np.arange(int(length * RATE)) / RATE
-        low = np.sin(2 * np.pi * hz(ROOTS[name]) * t) + 0.2 * np.sin(4 * np.pi * hz(ROOTS[name]) * t)
+        root = hz(ROOTS[name] + played.shift)
+        low = np.sin(2 * np.pi * root * t) + 0.2 * np.sin(4 * np.pi * root * t)
         add(bass, np.stack([low, low], axis=1) * envelope(len(t), 0.9, 2.0)[:, None], at, 0.20)
         if section.pattern and intro <= at < outro:
-            notes, step = [ARPEGGIOS[name][i] for i in section.shape], 0
+            notes, step = [ARPEGGIOS[name][i] + played.shift for i in section.shape], 0
             for eighth in range(16):
                 if section.pattern[eighth % 8]:
                     add(
                         arpeggio,
                         pluck(notes[step % len(notes)], 0.3 if step % 2 else 0.7),
-                        at + eighth * BEAT / 2,
+                        at + eighth * beat / 2,
                         0.075,
                     )
                     step += 1
@@ -243,8 +296,30 @@ def compose(seconds: float) -> np.ndarray:
     return np.asarray(mix / np.abs(mix).max() * 10 ** (-1 / 20))
 
 
+@dataclass(frozen=True)
+class Seeded:
+    """A lesson's music that is a bed of its own: Pageant's, in a key and at a tempo drawn from ``seed``.
+
+    ``Seeded()`` is seeded by the lesson's folder, which the recording fills in (``named``), so two
+    lessons differ and one lesson sounds the same each time it is recorded; ``Seeded("words")`` is
+    seeded by those words, wherever it is recorded. Called with a length, it makes the track.
+    """
+
+    seed: str | None = None
+
+    def named(self, folder: str) -> Seeded:
+        """This music, seeded by ``folder`` where it names no seed of its own."""
+
+        return self if self.seed is not None else Seeded(folder)
+
+    def __call__(self, seconds: float) -> np.ndarray:
+        if self.seed is None:
+            raise ValueError("A seeded bed with no seed is seeded by its lesson's folder: record the lesson.")
+        return compose(seconds, tuning(self.seed))
+
+
 #: What plays under a lesson's voice: a function of a length in seconds that makes the track (``compose``
-#: is the bed's), the path of an audio file, or ``None`` for no music.
+#: is the bed's, ``Seeded`` a bed of its own), the path of an audio file, or ``None`` for no music.
 Score: TypeAlias = Callable[[float], np.ndarray] | str | os.PathLike[str] | None
 
 

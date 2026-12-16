@@ -214,3 +214,24 @@ def test_the_report_is_written_as_json_and_as_a_table_with_what_to_look_at(tmp_p
     text = report.markdown(loud, "Loud")
     assert "- The mix is -12 LUFS, not within 1 LU of -14." in text
     assert "- The mix's true peak is -0.5 dBTP, over -1." in text
+
+
+def test_the_report_says_how_far_under_the_voice_the_music_sat() -> None:
+    built = report.build(
+        seconds=60.0,
+        fps=60,
+        size=(1920, 1080),
+        lines=[],
+        voiced=[],
+        runs=[3600],
+        chapters=[],
+        music={"level": 0.14, "speaking": -19.5, "between": -11.0},
+    )
+
+    assert built["music"] == {"level": 0.14, "speaking": -19.5, "between": -11.0}
+    text = report.markdown(built, "Music")
+    assert (
+        "| Music | 0.14 of the track, 19.5 dB under the voice while the voice speaks, 11 dB under the voice between lines |"
+        in text
+    )
+    assert "music" not in Recording().built(), "a recording with none says nothing of it"
