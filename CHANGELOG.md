@@ -6,6 +6,17 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- Frames are kept lossless: PNGs taken with `optimizeForSpeed`, not JPEGs at 90. The encode converts once, to
+  BT.709 in TV range, and tags the file three ways (`-colorspace`, `-color_primaries`, `-color_trc`, with
+  `-color_range tv`); the JPEG frames were BT.601 and tagged as it, so a player that reads no tag showed colours up
+  to 40 out. A keyframe at least every two seconds (`-g 120`) and `-refs 4` (level 4.2 at 1080p60). The passes
+  after the encode copy the picture. `cover.jpg` and the thumbnail's frame are encoded from a kept frame's PNG.
+- The report gains an `encoding` section: the file's colour tags, profile and level, and its keyframe spacing,
+  with a finding where the tags are not bt709 in TV range or two keyframes are over 2 s apart. CI's record job
+  checks them where it checks the codec and the size.
+
 ### Added
 
 - `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
