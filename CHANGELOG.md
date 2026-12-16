@@ -8,6 +8,12 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
+  over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
+  cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`
+  lists every candidate with the one taken, a person can name another by id, and a plan can require every
+  clip to be named. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's
+  limit stops the run and says when it lifts; `credits.json` names every clip's source, page and maker.
 - `music.Seeded()` as a lesson's `music`: Pageant's bed in another key and at another tempo, drawn from the
   lesson's folder (`Seeded("words")`: from those words), so two lessons differ and one is the same each
   time. `Lesson.music_level` (0.14 unless it says) is how much of the track the mix keeps, and the report

@@ -387,6 +387,20 @@ three seconds after its last line.
 
 A finding is something to look at: the video is written whatever the report says.
 
+## Stock footage
+
+`pageant.footage` finds footage by search words for a scene (`Stock("typing on a laptop", length=4)`) from
+Pexels (`PEXELS_API_KEY`) and Pixabay (`PIXABAY_API_KEY`), each a `footage.Source`. `footage.plan` chooses
+each scene's clip by a rule, or takes the one a person named (`pick="pexels:123"`), and stops, naming the
+scene, when nothing fits. `footage.write` writes `footage.json` (every candidate, the one taken) and
+`credits.json`; `footage.contact_sheet` makes a page of one still per candidate to read before rendering.
+Searches are kept for 24 hours and files for good in `~/.cache/pageant/footage/`.
+
+Terms of use: **not yet read for this addition.** Both sources were added from the story's summary
+(Pexels: 200 requests an hour; Pixabay: cache requests 24 hours, no systematic mass downloads, no
+endorsement implied); a person must read Pexels' and Pixabay's current terms and record the date here before
+a video made with this ships.
+
 ## Starting the product: the start hook
 
 The studio holds no product's name. A lesson names its app, and the studio asks it to start, in a
