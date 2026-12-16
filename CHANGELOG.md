@@ -16,6 +16,15 @@ described in `VERSIONING.md`.
 - The report names the longest cue and the fastest in characters a second (`captions.longest_cue`,
   `captions.fastest_cue`).
 
+### Added
+
+- `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
+  over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
+  cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`
+  lists every candidate with the one taken, a person can name another by id, and a plan can require every
+  clip to be named. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's
+  limit stops the run and says when it lifts; `credits.json` names every clip's source, page and maker.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
