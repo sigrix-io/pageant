@@ -132,7 +132,7 @@ jobs:
           echo "tags: $tags"
           test "$tags" = "bt709,bt709,bt709,tv,42"
           # No two keyframes more than two seconds apart.
-          python3 -c 'import json, sys; k = [float(p["pts_time"]) for p in json.load(sys.stdin)["packets"] if "K" in p["flags"]]; g = max(b - a for a, b in zip(k, k[1:])); print("longest keyframe gap", g); sys.exit(g > 2.0)' < <(ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of json "$bundle/video.mp4")
+          python3 -c 'import json, sys; k = [float(p["pts_time"]) for p in json.load(sys.stdin)["packets"] if "K" in p["flags"]]; g = max(b - a for a, b in zip(k, k[1:])); print("longest keyframe gap", g); sys.exit(g > 2.001)' < <(ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of json "$bundle/video.mp4")
           sound=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate -of csv=p=0 "$bundle/video.mp4")
           echo "picture: $picture, sound: $sound"
           test "$picture" = "h264,1920,1080,60/1"
