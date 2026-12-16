@@ -193,9 +193,10 @@ class Lesson:
     #: Words the voice says differently from how they are written, each respelled in every line it speaks
     #: (``pronounce.py``): ``{"example.io": "example dot eye oh"}``. The captions keep the written form.
     pronounce: Mapping[str, str] = field(default_factory=dict)
-    #: The mix's loudness in LUFS (``loudness.py``): -16, what web players expect, or -14, what YouTube
-    #: plays every video at.
-    loudness: float = loudness.WEB
+    #: The mix's loudness in LUFS (``loudness.py``), for every recording of the lesson, unless it is ``None``:
+    #: then each is mixed for where it plays, -14, what YouTube plays every video at, for the YouTube cut and
+    #: a vertical video, and -16, what web players expect, for the lesson's own recording on a computer's screen.
+    loudness: float | None = None
     #: How far the camera may zoom in on what a spotlight shows: 1, the default, never zooms; 2 shows
     #: it up to twice as large (``camera.py``). The captions, the label and the cards keep their size.
     #: Only on the landscape screen: on a phone's, the page is laid out for the phone already.
@@ -1348,6 +1349,8 @@ async def record(
     (work / "frames.txt").write_text(concat(shots), encoding="utf-8")
     mp4 = folder / bundle.VIDEO
     sound = _has_sound(lesson, ticks=bool(studio.clicks or studio.keys))
+    # Where the recording plays decides its level, unless the lesson chose one (``loudness.target``).
+    level = loudness.target(lesson.loudness, youtube=youtube, upright=lesson.screen.upright)
     picture = work / "picture.mp4" if sound else mp4
     width, height = lesson.screen.frame
     mixdown.ffmpeg(
@@ -1367,7 +1370,7 @@ async def record(
             picture,
             mp4,
             work,
-            lesson.loudness,
+            level,
             music=lesson.music.named(lesson.slug) if isinstance(lesson.music, music.Seeded) else lesson.music,
             duck=lesson.duck,
             level=lesson.music_level,
@@ -1412,7 +1415,7 @@ async def record(
         runs=[shot.frames for shot in shots],
         chapters=[(part.start, part.text) for part in parts],
         loudness=report.measure_loudness(mp4) if sound else None,
-        target=lesson.loudness if sound else None,
+        target=level if sound else None,
         music=({"level": lesson.music_level, **bed._asdict()} if bed is not None else None),
         timed={key: clip.timed for key, clip in studio.clips.items()},
     )

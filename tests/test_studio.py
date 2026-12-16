@@ -52,7 +52,7 @@ from typing import Any
 
 import pytest
 
-from pageant import bundle, camera
+from pageant import bundle, camera, loudness
 from pageant.apps import Running
 
 REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
@@ -2450,7 +2450,7 @@ def test_a_film_with_music_of_its_own_and_no_voice_has_that_music_for_its_sound(
     video = Path(made["video"])
     assert asked == [pytest.approx(made["frames"] / 60 + 1)], "asked once, for the video and a second more"
     assert _has_audio(video)
-    assert report.measure_loudness(video).integrated == pytest.approx(staged.loudness, abs=1.0)
+    assert report.measure_loudness(video).integrated == pytest.approx(loudness.WEB, abs=1.0)
 
 
 @needs_ffmpeg
@@ -2516,6 +2516,27 @@ def _video_size(video: Path) -> tuple[int, int, str]:
     found = re.search(r"Video: .*?, (\d+)x(\d+)[ ,].*?, (\d+(?:\.\d+)?) fps", done.stderr)
     assert found, done.stderr
     return int(found[1]), int(found[2]), found[3]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("chosen", "own", "cut"), [(None, loudness.WEB, loudness.YOUTUBE), (-18.0, -18.0, -18.0)])
+def test_each_recording_is_mixed_for_where_it_plays_unless_the_lesson_chose_a_level(
+    tmp_path: Path, chromium: str | None, chosen: float | None, own: float, cut: float
+) -> None:
+    async def run(s: Studio) -> None:
+        await s.sleep(800)
+
+    staged = _lesson(run=run, music=_score, loudness=chosen)
+
+    made = {
+        name: asyncio.run(studio.record(staged, tmp_path / "out", chromium=chromium, youtube=name == "cut"))
+        for name in ("own", "cut")
+    }
+
+    for name, target in (("own", own), ("cut", cut)):
+        quality = json.loads((Path(made[name]["bundle"]) / report.JSON).read_text(encoding="utf-8"))
+        assert quality["loudness"]["target"] == target
+        assert report.measure_loudness(Path(made[name]["video"])).integrated == pytest.approx(target, abs=1.0)
 
 
 @needs_ffmpeg
