@@ -6,6 +6,13 @@ described in `VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- Each recording is mixed for where it plays: the YouTube cut and a vertical video to -14 LUFS, what
+  YouTube plays every video at, and a lesson's own recording on a computer's screen to -16. `Lesson.loudness`
+  is `None` unless the lesson sets it, and a number it sets is used for every recording it makes, as before.
+  A lesson that left `loudness` alone now has its YouTube cut and its Shorts 2 dB louder than they were.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

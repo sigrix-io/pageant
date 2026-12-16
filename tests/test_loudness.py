@@ -73,3 +73,15 @@ def test_a_silent_mix_is_levelled_in_one_pass() -> None:
     silent = dict(loudness.measured(REPORT), input_i=-math.inf, input_thresh=-math.inf)
 
     assert loudness.second_pass(-16, silent) == "loudnorm=I=-16:TP=-2:LRA=11"
+
+
+def test_where_a_recording_plays_decides_its_level() -> None:
+    assert loudness.target(None) == loudness.WEB, "the lesson's own recording, on a computer's screen"
+    assert loudness.target(None, youtube=True) == loudness.YOUTUBE, "the YouTube cut"
+    assert loudness.target(None, upright=True) == loudness.YOUTUBE, "a vertical video, which goes to Shorts"
+
+
+@pytest.mark.parametrize(("youtube", "upright"), [(False, False), (True, False), (False, True)])
+def test_a_level_the_lesson_sets_is_every_recordings(youtube: bool, upright: bool) -> None:
+    assert loudness.target(-18.0, youtube=youtube, upright=upright) == -18.0
+    assert loudness.target(-14.0, youtube=youtube, upright=upright) == -14.0

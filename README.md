@@ -123,7 +123,7 @@ A `Lesson` holds:
 | `label_corner` | where the chapter label sits: `top-right`, or `top-left` for an app whose controls are on the right |
 | `label_seconds` | how long the chapter label shows after its chapter starts; unset, it stays up until the next one |
 | `pronounce` | words the voice says differently from how they are written, respelled in every line it speaks while the captions keep the written form: `{"example.io": "example dot eye oh"}` |
-| `loudness` | the mix's loudness in LUFS, set in two passes: -16 unless it says, the level web players expect, or -14, what YouTube plays every video at |
+| `loudness` | the mix's loudness in LUFS, set in two passes. Unset, each recording is mixed for where it plays: -14, what YouTube plays every video at, for the YouTube cut and a vertical video, and -16, what web players expect, for the lesson's own recording on a computer's screen. A number is used for every recording the lesson makes |
 | `zoom` | how far the camera may zoom in on what a spotlight shows: 1, the default, never zooms; 2 shows it up to twice as large (below) |
 | `title_card` | whether the video opens on the title card: `True`; `False` opens on the page, and the poster is the video's first frame (below) |
 | `pointer` | whether the pointer is drawn, and the ripple a click makes: `True`; `False` draws neither, and the mouse is not moved until a step moves it (below) |
