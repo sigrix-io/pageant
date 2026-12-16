@@ -65,8 +65,12 @@ HERE = Path(__file__).resolve().parent
 THUMBNAIL_SHOT = "thumbnail-shot.jpg"
 #: What the encode does to each frame, the PNGs the film kept (sRGB, full range): keep its top-left, the screen's
 #: frame (``film.SPARE``); convert it once to BT.709 in TV range, as HD is read wherever no tag is; and sample it
-#: to 4:2:0. The file says so three ways (``PICTURE_TAGS``). Frames that were JPEGs were BT.601, and tagged as it.
-PICTURE_FILTER = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+#: to 4:2:0, and the frames themselves say so (``setparams``: ffmpeg 9 keeps only the matrix from the encoder's
+#: options). The file says so three ways (``PICTURE_TAGS``). Frames that were JPEGs were BT.601, and tagged as it.
+PICTURE_FILTER = (
+    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+    "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+)
 PICTURE_TAGS = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")
 #: A keyframe at least every two seconds at 60 frames a second, and four reference frames, which keeps a 1080p60
 #: file at level 4.2 (x264's default of five makes it 5.0).
