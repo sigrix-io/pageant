@@ -35,14 +35,14 @@ dependencies = []
 # with, since a bump can change how a recording looks or sounds. numpy is named because the
 # voice, the music and the mix use it directly; Kokoro brings it too.
 record = [
-    "playwright==1.65.3",
+    "playwright==1.66.1",
     "kokoro-onnx==0.6.1",
     "numpy>=2",
 ]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     # The reference the schemas and their case tables are held to, beside Pageant's own checker.
     "jsonschema>=4.18",
 ]
