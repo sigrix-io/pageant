@@ -441,7 +441,8 @@ def markdown(report: dict[str, Any], title: str) -> str:
             f"{picture['longest_still']['seconds']:g} s at {_clock(picture['longest_still']['at'])}",
         )
     )
-    rows.append(("End", f"{report['end']['after_last_line']:g} s after the last line"))
+    if report["voice"]["last_ends"]:
+        rows.append(("End", f"{report['end']['after_last_line']:g} s after the last line"))
     if report["chapters"]:
         rows.append(("Chapters", ", ".join(f"{_clock(c['at'])} {c['title']}" for c in report["chapters"])))
     lines = [

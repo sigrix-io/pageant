@@ -1,0 +1,2557 @@
+{
+  "$comment": [
+    "pageant-storyboard/1's case table: storyboards a reader takes, and storyboards it refuses, each made by one",
+    "RFC 6902 change to one it takes, as in lesson.cases.json, so that each is refused for that change and nothing",
+    "else. A case of \"invalid\" is refused by the schema, and its reason is where (a JSON Pointer) and the keyword. A",
+    "case of \"beyond\" is one the schema takes and a reader refuses by a rule SPEC.md states and no schema here can;",
+    "its reason is where. A change's value is repeated as many times as the case's \"times\" says. Every storyboard in",
+    "it is made up, and no file it names is read."
+  ],
+  "schema": "https://sigrix.io/schemas/pageant/1/storyboard.schema.json",
+  "valid": [
+    {
+      "name": "the least a storyboard may say",
+      "document": {
+        "format": "pageant-storyboard/1",
+        "page": {
+          "slug": "notebook-short",
+          "title": "Notebook in five scenes",
+          "summary": "What Notebook is."
+        },
+        "scenes": [
+          {
+            "text": "Notes pile up.",
+            "footage": {
+              "file": "desk.mp4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a storyboard with every member",
+      "document": {
+        "format": "pageant-storyboard/1",
+        "page": {
+          "folder": "notebook-short",
+          "slug": "notebook-short",
+          "title": "Notebook in five scenes",
+          "summary": "What Notebook is.",
+          "category": "tutorials",
+          "tags": [
+            "notebook",
+            "video"
+          ],
+          "body_markdown": "## What you will see\n",
+          "youtube_url": "https://youtu.be/abcdefghijk"
+        },
+        "voice": "af_heart",
+        "speed": 1.1,
+        "language": "en-us",
+        "music": {
+          "bed": "calm",
+          "level": 0.14,
+          "duck": 1
+        },
+        "mark": "site/mark.svg",
+        "scenes": [
+          {
+            "text": "Notes pile up.",
+            "spoken": "Notes, they pile up.",
+            "speed": 0.9,
+            "join": "cut",
+            "footage": {
+              "file": "desk.mp4",
+              "start": 2.5,
+              "loop": false,
+              "focus": [
+                0.5,
+                0.4
+              ]
+            }
+          },
+          {
+            "text": "Notebook keeps them on one page.",
+            "join": "fade",
+            "still": {
+              "file": "page.png",
+              "focus": [
+                0.5,
+                0.3
+              ]
+            }
+          },
+          {
+            "text": "Try it today.",
+            "silent": true,
+            "card": {
+              "title": "Notebook",
+              "kicker": "One page",
+              "sub": "Every note you keep",
+              "points": [
+                "Write a note",
+                "Add it"
+              ],
+              "checks": true,
+              "picture": "wave.svg",
+              "mark": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a storyboard with a member this reader does not know",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "add",
+        "path": "/scenes/0/beat",
+        "value": 2
+      }
+    },
+    {
+      "name": "no music",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": {
+          "bed": "none"
+        }
+      }
+    },
+    {
+      "name": "music from a file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": {
+          "file": "score.mp3"
+        }
+      }
+    },
+    {
+      "name": "sixty scenes",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes",
+        "value": [
+          {
+            "text": "Line 1.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 2.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 3.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 4.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 5.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 6.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 7.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 8.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 9.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 10.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 11.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 12.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 13.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 14.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 15.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 16.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 17.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 18.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 19.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 20.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 21.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 22.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 23.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 24.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 25.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 26.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 27.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 28.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 29.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 30.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 31.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 32.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 33.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 34.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 35.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 36.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 37.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 38.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 39.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 40.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 41.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 42.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 43.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 44.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 45.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 46.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 47.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 48.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 49.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 50.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 51.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 52.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 53.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 54.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 55.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 56.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 57.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 58.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 59.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 60.",
+            "card": {
+              "title": "Notebook"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a line as long as one may be",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/text",
+        "value": "t"
+      },
+      "times": 200
+    },
+    {
+      "name": "a picture cropped about its corner",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus",
+        "value": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "name": "a card with no words but its title",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card",
+        "value": {
+          "title": "Notebook"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "a storyboard that is a list",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "",
+        "value": []
+      },
+      "reason": {
+        "at": "",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "no format",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/format"
+      },
+      "reason": {
+        "at": "/format",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a lesson's format",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/format",
+        "value": "sigrix-lesson/1"
+      },
+      "reason": {
+        "at": "/format",
+        "keyword": "const"
+      }
+    },
+    {
+      "name": "no page",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/page"
+      },
+      "reason": {
+        "at": "/page",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a page that is its title",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/page",
+        "value": "Notebook"
+      },
+      "reason": {
+        "at": "/page",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a page with no slug",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/page/slug"
+      },
+      "reason": {
+        "at": "/page/slug",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a page with no title",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/page/title"
+      },
+      "reason": {
+        "at": "/page/title",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a page with no summary",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/page/summary"
+      },
+      "reason": {
+        "at": "/page/summary",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a folder that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/folder",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/folder",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a folder of another form",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/folder",
+        "value": "My Notebook"
+      },
+      "reason": {
+        "at": "/page/folder",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a folder one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/folder",
+        "value": "a"
+      },
+      "times": 121,
+      "reason": {
+        "at": "/page/folder",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a slug that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/slug",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/slug",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a slug of another form",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/slug",
+        "value": "My Notebook"
+      },
+      "reason": {
+        "at": "/page/slug",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a slug one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/slug",
+        "value": "a"
+      },
+      "times": 121,
+      "reason": {
+        "at": "/page/slug",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a title that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/title",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/title",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a title that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/title",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/page/title",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a title one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/title",
+        "value": "a"
+      },
+      "times": 201,
+      "reason": {
+        "at": "/page/title",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a summary that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/summary",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/summary",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a summary that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/summary",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/page/summary",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a summary one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/summary",
+        "value": "a"
+      },
+      "times": 601,
+      "reason": {
+        "at": "/page/summary",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a category the site has not",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/category",
+        "value": "news"
+      },
+      "reason": {
+        "at": "/page/category",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "tags written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags",
+        "value": "notebook"
+      },
+      "reason": {
+        "at": "/page/tags",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "nine tags",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags",
+        "value": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i"
+        ]
+      },
+      "reason": {
+        "at": "/page/tags",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "a tag twice",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags",
+        "value": [
+          "video",
+          "video"
+        ]
+      },
+      "reason": {
+        "at": "/page/tags",
+        "keyword": "uniqueItems"
+      }
+    },
+    {
+      "name": "a tag that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags/0",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/tags/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a tag of another form",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags/0",
+        "value": "Video"
+      },
+      "reason": {
+        "at": "/page/tags/0",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a tag one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/tags/0",
+        "value": "a"
+      },
+      "times": 33,
+      "reason": {
+        "at": "/page/tags/0",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a body that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/body_markdown",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/body_markdown",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a body one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/body_markdown",
+        "value": "a"
+      },
+      "times": 16385,
+      "reason": {
+        "at": "/page/body_markdown",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a YouTube link that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/youtube_url",
+        "value": 3
+      },
+      "reason": {
+        "at": "/page/youtube_url",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a link to another site",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/page/youtube_url",
+        "value": "https://example.com/watch?v=abcdefghijk"
+      },
+      "reason": {
+        "at": "/page/youtube_url",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a voice that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/voice",
+        "value": 3
+      },
+      "reason": {
+        "at": "/voice",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a voice that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/voice",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/voice",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a voice one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/voice",
+        "value": "a"
+      },
+      "times": 61,
+      "reason": {
+        "at": "/voice",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "the voice's speed written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/speed",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/speed",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "the voice's speed too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/speed",
+        "value": 0.4
+      },
+      "reason": {
+        "at": "/speed",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "the voice's speed too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/speed",
+        "value": 2.1
+      },
+      "reason": {
+        "at": "/speed",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "a language that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/language",
+        "value": 3
+      },
+      "reason": {
+        "at": "/language",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a language of another form",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/language",
+        "value": "English (US)"
+      },
+      "reason": {
+        "at": "/language",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a language one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/language",
+        "value": "en-aaaaaaaaaaaaaa"
+      },
+      "reason": {
+        "at": "/language",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "music that is a name",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": "calm"
+      },
+      "reason": {
+        "at": "/music",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a bed that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/bed",
+        "value": 3
+      },
+      "reason": {
+        "at": "/music/bed",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a bed of another form",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/bed",
+        "value": "The calm one"
+      },
+      "reason": {
+        "at": "/music/bed",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a bed one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/bed",
+        "value": "a"
+      },
+      "times": 33,
+      "reason": {
+        "at": "/music/bed",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a music file that is a number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/file",
+        "value": 3
+      },
+      "reason": {
+        "at": "/music/file",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a blank music file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/file",
+        "value": " "
+      },
+      "reason": {
+        "at": "/music/file",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a music file's path one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/file",
+        "value": "a"
+      },
+      "times": 501,
+      "reason": {
+        "at": "/music/file",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "the music's level written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/level",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/music/level",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "the music's level too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/level",
+        "value": 0
+      },
+      "reason": {
+        "at": "/music/level",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "the music's level too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/level",
+        "value": 1.1
+      },
+      "reason": {
+        "at": "/music/level",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "the music's duck written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/duck",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/music/duck",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "the music's duck too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/duck",
+        "value": -1
+      },
+      "reason": {
+        "at": "/music/duck",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "the music's duck too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/duck",
+        "value": 6.5
+      },
+      "reason": {
+        "at": "/music/duck",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "a mark that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/mark",
+        "value": 3
+      },
+      "reason": {
+        "at": "/mark",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a mark that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/mark",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/mark",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a mark one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/mark",
+        "value": "a"
+      },
+      "times": 501,
+      "reason": {
+        "at": "/mark",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "no scenes",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/scenes"
+      },
+      "reason": {
+        "at": "/scenes",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "one scene that is no list",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes",
+        "value": {}
+      },
+      "reason": {
+        "at": "/scenes",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "an empty list of scenes",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes",
+        "value": []
+      },
+      "reason": {
+        "at": "/scenes",
+        "keyword": "minItems"
+      }
+    },
+    {
+      "name": "sixty-one scenes",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes",
+        "value": [
+          {
+            "text": "Line 1.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 2.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 3.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 4.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 5.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 6.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 7.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 8.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 9.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 10.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 11.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 12.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 13.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 14.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 15.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 16.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 17.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 18.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 19.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 20.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 21.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 22.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 23.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 24.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 25.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 26.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 27.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 28.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 29.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 30.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 31.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 32.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 33.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 34.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 35.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 36.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 37.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 38.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 39.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 40.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 41.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 42.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 43.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 44.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 45.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 46.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 47.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 48.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 49.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 50.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 51.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 52.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 53.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 54.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 55.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 56.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 57.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 58.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 59.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 60.",
+            "card": {
+              "title": "Notebook"
+            }
+          },
+          {
+            "text": "Line 61.",
+            "card": {
+              "title": "Notebook"
+            }
+          }
+        ]
+      },
+      "reason": {
+        "at": "/scenes",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "a scene that is its line",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0",
+        "value": "Notes pile up."
+      },
+      "reason": {
+        "at": "/scenes/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a scene with no line",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/0/text"
+      },
+      "reason": {
+        "at": "/scenes/0/text",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a line that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/text",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/0/text",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a line that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/text",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/0/text",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a line one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/text",
+        "value": "a"
+      },
+      "times": 201,
+      "reason": {
+        "at": "/scenes/0/text",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "spoken words that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/spoken",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/0/spoken",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "spoken words that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/spoken",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/0/spoken",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "spoken words one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/spoken",
+        "value": "a"
+      },
+      "times": 401,
+      "reason": {
+        "at": "/scenes/0/spoken",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a line's speed written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/speed",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/0/speed",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a line's speed too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/speed",
+        "value": 0.4
+      },
+      "reason": {
+        "at": "/scenes/0/speed",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "a line's speed too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/speed",
+        "value": 2.1
+      },
+      "reason": {
+        "at": "/scenes/0/speed",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "silence written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/silent",
+        "value": "yes"
+      },
+      "reason": {
+        "at": "/scenes/2/silent",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a join that is neither a cut nor a fade",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/join",
+        "value": "wipe"
+      },
+      "reason": {
+        "at": "/scenes/1/join",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "footage that is its file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage",
+        "value": "a.file"
+      },
+      "reason": {
+        "at": "/scenes/0/footage",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "footage with no file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/0/footage/file"
+      },
+      "reason": {
+        "at": "/scenes/0/footage/file",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "footage's file that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/file",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/0/footage/file",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "footage's file that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/file",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/0/footage/file",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "footage's file one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/file",
+        "value": "a"
+      },
+      "times": 501,
+      "reason": {
+        "at": "/scenes/0/footage/file",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "footage's focus written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus",
+        "value": "centre"
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "footage's focus of one number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus",
+        "value": [
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus",
+        "keyword": "minItems"
+      }
+    },
+    {
+      "name": "footage's focus of three numbers",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus",
+        "value": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "footage's focus with a share written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus/0",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "footage's focus with a share too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus/0",
+        "value": -0.1
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus/0",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "footage's focus with a share too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/focus/0",
+        "value": 1.1
+      },
+      "reason": {
+        "at": "/scenes/0/footage/focus/0",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "still that is its file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still",
+        "value": "a.file"
+      },
+      "reason": {
+        "at": "/scenes/1/still",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "still with no file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/1/still/file"
+      },
+      "reason": {
+        "at": "/scenes/1/still/file",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "still's file that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/file",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/1/still/file",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "still's file that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/file",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/1/still/file",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "still's file one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/file",
+        "value": "a"
+      },
+      "times": 501,
+      "reason": {
+        "at": "/scenes/1/still/file",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "still's focus written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus",
+        "value": "centre"
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "still's focus of one number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus",
+        "value": [
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus",
+        "keyword": "minItems"
+      }
+    },
+    {
+      "name": "still's focus of three numbers",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus",
+        "value": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "still's focus with a share written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus/0",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "still's focus with a share too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus/0",
+        "value": -0.1
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus/0",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "still's focus with a share too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/still/focus/0",
+        "value": 1.1
+      },
+      "reason": {
+        "at": "/scenes/1/still/focus/0",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "a clip's start written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/start",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/0/footage/start",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a clip's start too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/start",
+        "value": -1
+      },
+      "reason": {
+        "at": "/scenes/0/footage/start",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "a loop written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/footage/loop",
+        "value": "yes"
+      },
+      "reason": {
+        "at": "/scenes/0/footage/loop",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card that is its title",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card",
+        "value": "Notebook"
+      },
+      "reason": {
+        "at": "/scenes/2/card",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card with no title",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/2/card/title"
+      },
+      "reason": {
+        "at": "/scenes/2/card/title",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "a card's title that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/title",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/2/card/title",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's title that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/title",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/2/card/title",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a card's title one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/title",
+        "value": "a"
+      },
+      "times": 121,
+      "reason": {
+        "at": "/scenes/2/card/title",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a card's kicker that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/kicker",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/2/card/kicker",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's kicker one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/kicker",
+        "value": "a"
+      },
+      "times": 61,
+      "reason": {
+        "at": "/scenes/2/card/kicker",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a card's sub that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/sub",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/2/card/sub",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's sub one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/sub",
+        "value": "a"
+      },
+      "times": 201,
+      "reason": {
+        "at": "/scenes/2/card/sub",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a card's points written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/points",
+        "value": "Write a note"
+      },
+      "reason": {
+        "at": "/scenes/2/card/points",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "seven points",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/points",
+        "value": [
+          "Point 1",
+          "Point 2",
+          "Point 3",
+          "Point 4",
+          "Point 5",
+          "Point 6",
+          "Point 7"
+        ]
+      },
+      "reason": {
+        "at": "/scenes/2/card/points",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "a card's point that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/points/0",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/2/card/points/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's point that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/points/0",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/2/card/points/0",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a card's point one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/points/0",
+        "value": "a"
+      },
+      "times": 81,
+      "reason": {
+        "at": "/scenes/2/card/points/0",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a card's checks written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/checks",
+        "value": "yes"
+      },
+      "reason": {
+        "at": "/scenes/2/card/checks",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's picture that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/picture",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/2/card/picture",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a card's picture that is blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/picture",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/2/card/picture",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a card's picture one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/picture",
+        "value": "a"
+      },
+      "times": 501,
+      "reason": {
+        "at": "/scenes/2/card/picture",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a card's mark written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/card/mark",
+        "value": "yes"
+      },
+      "reason": {
+        "at": "/scenes/2/card/mark",
+        "keyword": "type"
+      }
+    }
+  ],
+  "beyond": [
+    {
+      "name": "a scene that shows nothing",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/0/footage"
+      },
+      "reason": {
+        "at": "/scenes/0"
+      }
+    },
+    {
+      "name": "a scene that shows two things",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "add",
+        "path": "/scenes/0/card",
+        "value": {
+          "title": "Notebook"
+        }
+      },
+      "reason": {
+        "at": "/scenes/0"
+      }
+    },
+    {
+      "name": "a first scene that fades in",
+      "base": "the least a storyboard may say",
+      "change": {
+        "op": "add",
+        "path": "/scenes/0/join",
+        "value": "fade"
+      },
+      "reason": {
+        "at": "/scenes/0/join"
+      }
+    },
+    {
+      "name": "a silent scene with words to speak",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/2/spoken",
+        "value": "Try it, today."
+      },
+      "reason": {
+        "at": "/scenes/2/spoken"
+      }
+    },
+    {
+      "name": "a silent scene with a speed",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/2/speed",
+        "value": 1.2
+      },
+      "reason": {
+        "at": "/scenes/2/speed"
+      }
+    },
+    {
+      "name": "a bed Pageant has not",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music/bed",
+        "value": "fanfare"
+      },
+      "reason": {
+        "at": "/music/bed"
+      }
+    },
+    {
+      "name": "a bed and a file",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/file",
+        "value": "score.mp3"
+      },
+      "reason": {
+        "at": "/music"
+      }
+    }
+  ]
+}

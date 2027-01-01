@@ -1,11 +1,16 @@
-# The lesson bundle format
+# Pageant's formats
+
+This page is the formats Pageant shares with other programs: the lesson bundle and its pack, which a
+learning site imports, and [the storyboard](#a-storyboard), which `pageant short` renders.
+
+## The lesson bundle
 
 A recorded lesson reaches a learning site as a **bundle**: a folder holding its page and its media
 under fixed names. A **pack** is a zip of bundles with the learning path that lists them. Sigrix's
 Learn console imports a pack in one step: it checks every lesson, shows what importing it will do,
 and saves it. `pageant record` writes a bundle and `pageant pack` writes a pack.
 
-The format has two documents, each with its own name and major version, which every copy of it
+The bundle has two documents, each with its own name and major version, which every copy of it
 says in its `format` member:
 
 - `lesson.json`, a lesson's page: **`sigrix-lesson/1`**;
@@ -64,6 +69,117 @@ A JSON object, in UTF-8.
 | `description` | no | What the path covers, in a sentence or two: at most 280 characters. |
 | `lessons` | yes | Each lesson's slug, once, in the order the lessons are taken: from 1 to 12 of them, each at most 120 characters. Each is a lesson in the pack or one already on the site. |
 
+## A storyboard
+
+A vertical video as its scenes in order, each a line and what it shows, made from files a person has. It is
+a JSON object, in UTF-8, whose format is **`pageant-storyboard/1`**. `pageant short` renders one, from
+this document or from a Python file that says the same, and holds both to what is here; a program that
+drafts storyboards holds its drafts to the same schema and case table.
+
+A file a storyboard names is a path from the storyboard's own folder, or an absolute one. It is a file:
+a storyboard names no address and no search.
+
+### A storyboard's members
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `format` | yes | `"pageant-storyboard/1"`. |
+| `page` | yes | The video's page: below. |
+| `voice` | no | The voice that speaks the lines, by name, at most 60 characters: `af_heart`, unless it says. |
+| `speed` | no | How fast the voice speaks, from 0.5 to 2: 1, its own pace, unless it says. |
+| `language` | no | The lines' language, at most 16 characters, such as `en-us`, which it is unless it says: what the voice speaks in, and the audio track's language tag. |
+| `music` | no | What plays under the lines: below. Left out, it is the calm bed. |
+| `mark` | no | The product's mark, which the cards draw: an SVG, PNG, JPEG or WebP file, its path at most 500 characters. |
+| `scenes` | yes | The scenes, in order: from 1 to 60 of them, each as below. |
+
+### `page`
+
+`folder` and a lesson's members (`lesson.json`, above), with the same rules; `category` may be left out.
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `folder` | no | The folder the video is written into: words as a slug's, at most 120 characters. The slug, unless it says. |
+| `slug` | yes | The video's name for an upload: at most 120 characters. |
+| `title` | yes | The video's title: not blank, at most 200 characters. |
+| `summary` | yes | A sentence or two about it: not blank, at most 600 characters. |
+| `category` | no | `tutorials`, unless it says. |
+| `tags` | no | At most 8, each once, each at most 32 characters. |
+| `body_markdown` | no | The page's text, at most 16,384 characters. |
+| `youtube_url` | no | The same video on YouTube, once it is there. |
+
+### `music`
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `bed` | no | One of Pageant's own beds, by name, at most 32 characters: `calm`; `seeded`, the calm bed in a key and at a tempo drawn from the page's folder; or `none`, for no music. |
+| `file` | no | An audio file in place of a bed, looped to the video's length and faded out at its end: its path, at most 500 characters. |
+| `level` | no | How much of the track the mix keeps, from 0.01 to 1: 0.14, unless it says. |
+| `duck` | no | How far the voice presses the music down, from 0, not at all, to 6: 1, unless it says. |
+
+### A scene
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `text` | yes | The line, as the caption shows it: not blank, at most 200 characters. |
+| `spoken` | no | What the voice says, where it says the line differently: at most 400 characters. |
+| `speed` | no | How fast the voice speaks this line, from 0.5 to 2, in place of the storyboard's `speed`. |
+| `silent` | no | `true` for a line that is shown and not spoken. |
+| `join` | no | How the scene before gives way to this one: `cut`, unless it says, or `fade`, a cross-fade of half a second. |
+| `footage` | no | A video clip: below. |
+| `still` | no | A picture: below. |
+| `card` | no | A card: below. |
+
+### `footage`
+
+Its own sound is dropped.
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `file` | yes | The clip's file: its path, at most 500 characters. |
+| `start` | no | Where in the clip the scene starts, in seconds, from 0, which it is unless it says. |
+| `loop` | no | `true` for a clip that, where it ends before its scene, starts again from its beginning. Nothing loops unasked. |
+| `focus` | no | The point the picture is cropped about, where its shape is not the frame's: 2 numbers from 0 to 1, shares of its width and its height. `[0.5, 0.5]`, its middle, unless it says. |
+
+### `still`
+
+Held with a slow move in: 1.08 times larger at the scene's end.
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `file` | yes | The picture's file, a PNG, JPEG or WebP: its path, at most 500 characters. |
+| `focus` | no | The point it is cropped about and moved in on: 2 numbers from 0 to 1, as footage's. |
+
+### `card`
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `title` | yes | The card's title: not blank, at most 120 characters. |
+| `kicker` | no | A few words over the title, at most 60 characters. |
+| `sub` | no | A sentence under it, at most 200 characters. |
+| `points` | no | A short list under them, numbered: at most 6, each at most 80 characters. |
+| `checks` | no | `true` for points that are ticked rather than numbered. |
+| `picture` | no | A picture over the words: an SVG, PNG, JPEG or WebP file, its path at most 500 characters. |
+| `mark` | no | `false` for a card without the storyboard's `mark`. |
+
+### What the schema cannot say
+
+A reader refuses a storyboard that breaks one of these, and the case table's `beyond` has each:
+
+- A scene shows one of `footage`, `still` and `card`: not none, and not two.
+- The first scene does not `fade`: there is none before it.
+- A `silent` scene has no `spoken` and no `speed`.
+- `music` names a `bed` or a `file`, not both, and a bed the reader has. A new bed needs no new version.
+
+And a renderer refuses, naming each scene, before it writes anything:
+
+- a file that is not there, or is not what the scene shows it as;
+- a clip or a still smaller, as it is shown, than the frame, 1080×1920, in its width or its height;
+- a clip with less left after its `start` than its scene lasts, unless it may `loop`. A spoken scene lasts
+  its line with 0.25 s before it and 0.45 s after, and a silent one 60 ms a character and never under 2.4 s;
+  each is rounded up to a whole frame, of 60 a second. A scene runs on for the half second of a fade into the
+  next, and its clip has to last that too. What a line lasts is known once it is spoken, so a spoken
+  scene's clip is checked then.
+
 ## What a reader does
 
 - It refuses a document whose `format` it does not know, and reads a member it does not know as if
@@ -81,6 +197,7 @@ A JSON object, in UTF-8.
 | --- | --- | --- |
 | `lesson.json` | [`lesson.schema.json`](src/pageant/schemas/1/lesson.schema.json), at `https://sigrix.io/schemas/pageant/1/lesson.schema.json` | [`lesson.cases.json`](src/pageant/schemas/1/lesson.cases.json) |
 | `path.json` | [`path.schema.json`](src/pageant/schemas/1/path.schema.json), at `https://sigrix.io/schemas/pageant/1/path.schema.json` | [`path.cases.json`](src/pageant/schemas/1/path.cases.json) |
+| A storyboard | [`storyboard.schema.json`](src/pageant/schemas/1/storyboard.schema.json), at `https://sigrix.io/schemas/pageant/1/storyboard.schema.json` | [`storyboard.cases.json`](src/pageant/schemas/1/storyboard.cases.json) |
 
 The schemas are JSON Schema 2020-12. Each is published at the address its `$id` names, which ends
 in its format's major version. A case table holds `valid`, the documents a reader takes, and
@@ -89,7 +206,9 @@ Patch operation) to a document it takes, so that it is refused for that change a
 and it gives the reason. The reason is a JSON Pointer to
 the member the rule is about, and the schema keyword that refuses it. For a member a document must
 have, that is the member it lacks; for an item of a list, the item. A case whose `times` is a
-number repeats its change's value that many times, for a text too long to write out. Every
+number repeats its change's value that many times, for a text too long to write out. The storyboard's table also holds
+`beyond`: documents its schema takes and a reader refuses by a rule the schema cannot state, whose reason
+is the member alone. Every
 implementation runs both tables: a writer holds what it writes to them, and a reader with a
 checker of its own holds that checker to them, so that the two cannot disagree about what the
 format allows.

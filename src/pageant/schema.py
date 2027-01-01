@@ -1,10 +1,11 @@
-"""The lesson format's two JSON Schemas, and the small checker that holds a page or a path to them.
+"""The formats' JSON Schemas, and the small checker that holds a page, a path or a storyboard to them.
 
 A learning site imports a lesson from its bundle, and the format it reads is written down twice:
 in ``SPEC.md``, for a person, and in a JSON Schema for each of its two documents, which ship
 here: ``lesson.json`` (``sigrix-lesson/1``) and ``path.json`` (``sigrix-learning-path/1``),
 under ``schemas/<major version>/``. Beside each is its case table: documents a reader takes, and
-documents it refuses, each with the reason. The writer (``bundle.py``) holds every page and path it
+documents it refuses, each with the reason. A storyboard (``storyboard.py``, ``pageant-storyboard/1``), which
+Pageant itself reads, has its schema and its table beside them. The writer (``bundle.py``) holds every page and path it
 writes to its schema, so a lesson whose page the import would refuse is refused here instead,
 before anything is recorded or packed.
 
@@ -30,6 +31,7 @@ from typing import Any
 VERSION = "1"
 LESSON = "lesson"
 PATH = "path"
+STORYBOARD = "storyboard"
 
 #: Read by a person, never checked.
 _ANNOTATIONS = frozenset({"$schema", "$id", "$comment", "title", "description"})
@@ -81,7 +83,7 @@ class Problem:
 
 
 def load(name: str) -> dict[str, Any]:
-    """The schema of ``lesson.json`` (``"lesson"``) or of ``path.json`` (``"path"``), as Pageant ships it."""
+    """The schema of ``lesson.json`` (``"lesson"``), of ``path.json`` (``"path"``) or of a storyboard (``"storyboard"``), as Pageant ships it."""
 
     return _read(f"{name}.schema.json")
 
@@ -199,4 +201,4 @@ def _shown(value: Any) -> str:
     return shown if len(shown) <= 60 else shown[:57] + "..."
 
 
-__all__ = ["KEYWORDS", "LESSON", "PATH", "VERSION", "Problem", "cases", "load", "problems"]
+__all__ = ["KEYWORDS", "LESSON", "PATH", "STORYBOARD", "VERSION", "Problem", "cases", "load", "problems"]

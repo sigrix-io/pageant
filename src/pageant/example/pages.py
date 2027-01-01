@@ -32,6 +32,17 @@ FIRST_NOTE = Page(
     tags=("notebook", "video"),
 )
 
+#: The example storyboard's page (``short.py``). Once it is rendered, ``SHORTS = (Short(page=NOTEBOOK_SHORT,
+#: lesson=FIRST_NOTE),)`` (``pageant.youtube.Short``) has ``pageant youtube-text`` write its upload too.
+NOTEBOOK_SHORT = Page(
+    folder="notebook-short",
+    slug="notebook-short",
+    title="Notebook in five scenes",
+    summary="What Notebook is, and how a note gets to the top of its page: Pageant's example storyboard.",
+    body="",
+    tags=("notebook", "video"),
+)
+
 PATH = LearningPath(
     title="Notebook: getting started",
     audience="New to Notebook",

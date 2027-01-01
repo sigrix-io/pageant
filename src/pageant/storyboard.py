@@ -1,0 +1,298 @@
+"""A storyboard: a vertical video as its scenes in order, each a line and what it shows.
+
+A lesson films a product's page; a storyboard is made from files a person already has. Its file is
+Python naming a ``STORYBOARD``, as a lesson's names its ``LESSON``, or the same said as a JSON document of
+the format ``pageant-storyboard/1``, which is what a draft is held to before anyone renders it:
+
+    STORYBOARD = Storyboard(
+        page=pages.SHORT,
+        scenes=(
+            Scene("Notes pile up.", Footage("desk.mp4", start=2)),
+            Scene("Notebook keeps them on one page.", Still("page.png"), join="fade"),
+            Scene("Try it today.", Card("Notebook", sub="One page"), silent=True),
+        ),
+    )
+
+The format is written down in ``SPEC.md`` and as a JSON Schema with its case table, beside the lesson's
+(``schema.py``). ``check`` holds a storyboard of either kind to it, and to the few rules the schema cannot
+state (``rules``); the files it names are looked at when it is rendered (``short.py``). Standard library
+only, so a draft is checked with nothing else installed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, is_dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pageant import bundle, schema
+
+if TYPE_CHECKING:
+    from pageant.narrate import Speaker
+
+FORMAT = "pageant-storyboard/1"
+#: The beds a storyboard can name: ``none`` is no music. A bed added here needs no new version of the format.
+BEDS = ("calm", "seeded", "none")
+#: What a scene may show, by the member that says it.
+SHOWS = ("footage", "still", "card")
+_SCHEMA = schema.load(schema.STORYBOARD)
+
+
+class Refused(ValueError):
+    """A storyboard that cannot be rendered: every reason, each naming its scene."""
+
+    def __init__(self, reasons: Sequence[str]) -> None:
+        self.reasons = tuple(reasons)
+        super().__init__("This storyboard cannot be rendered:\n" + "\n".join(f"- {reason}" for reason in reasons))
+
+
+@dataclass(frozen=True)
+class Footage:
+    """A video clip, cut to its scene's length from ``start``; its own sound is dropped."""
+
+    file: str | Path
+    #: Where in the clip the scene starts, in seconds.
+    start: float = 0.0
+    #: Whether a clip that ends before its scene starts again from its beginning.
+    loop: bool = False
+    #: The point the picture is cropped about, as shares of its width and its height.
+    focus: tuple[float, float] = (0.5, 0.5)
+
+
+@dataclass(frozen=True)
+class Still:
+    """A PNG, JPEG or WebP picture, held with a slow move in on ``focus``."""
+
+    file: str | Path
+    focus: tuple[float, float] = (0.5, 0.5)
+
+
+@dataclass(frozen=True)
+class Card:
+    """A title card, as a lesson's (``Studio.card``)."""
+
+    title: str
+    kicker: str = ""
+    sub: str = ""
+    points: tuple[str, ...] = ()
+    checks: bool = False
+    #: A picture over the words: an SVG, PNG, JPEG or WebP file.
+    picture: str | Path | None = None
+    #: Whether the card draws ``Storyboard.mark``.
+    mark: bool = True
+
+
+@dataclass(frozen=True)
+class Scene:
+    #: The line, as the caption shows it.
+    text: str
+    show: Footage | Still | Card
+    #: What the voice says, where it says the line differently.
+    spoken: str = ""
+    #: The line's own speed, in place of the storyboard's.
+    speed: float | None = None
+    #: The line is shown and not spoken, for as long as it takes to read.
+    silent: bool = False
+    #: How the scene before gives way to this one.
+    join: Literal["cut", "fade"] = "cut"
+
+
+@dataclass(frozen=True)
+class Music:
+    """What plays under the lines: one of ``BEDS`` (``calm``, unless it says), or an audio file."""
+
+    bed: str = ""
+    file: str | Path | None = None
+    #: How much of the track the mix keeps, and how far the voice presses it down, as a lesson's
+    #: ``music_level`` and ``duck``.
+    level: float = 0.14
+    duck: float = 1.0
+
+
+@dataclass(frozen=True)
+class Storyboard:
+    #: Its page, whose ``folder`` the video is written into.
+    page: bundle.Page
+    scenes: tuple[Scene, ...]
+    #: As ``Lesson.voice``: a name, or, in a Python file alone, a blend or a voice of another engine.
+    voice: str | Mapping[str, float] | Speaker = "af_heart"
+    speed: float = 1.0
+    language: str = "en-us"
+    music: Music = field(default_factory=Music)
+    #: The product's mark, which the cards draw.
+    mark: str | Path | None = None
+    #: As ``Lesson.pronounce``, in a Python file alone: a document's scene has its ``spoken``.
+    pronounce: Mapping[str, str] = field(default_factory=dict)
+
+    def within(self, folder: Path) -> Storyboard:
+        """This storyboard with each file it names found from ``folder``, its own file's."""
+
+        def shown(show: Footage | Still | Card) -> Footage | Still | Card:
+            if isinstance(show, Card):
+                return show if show.picture is None else replace(show, picture=folder / show.picture)
+            return replace(show, file=folder / show.file)
+
+        return replace(
+            self,
+            scenes=tuple(replace(scene, show=shown(scene.show)) for scene in self.scenes),
+            music=self.music if self.music.file is None else replace(self.music, file=folder / self.music.file),
+            mark=None if self.mark is None else folder / self.mark,
+        )
+
+
+def document(board: Storyboard) -> dict[str, Any]:
+    """``board`` as a document of the format. What only a Python file can say, a voice that is not a name and
+    ``pronounce``, is left out of it."""
+
+    page = {key: value for key, value in bundle.page_data(board.page).items() if key != "format"}
+    return {
+        "format": FORMAT,
+        "page": {"folder": board.page.folder, **page},
+        **({"voice": board.voice} if isinstance(board.voice, str) else {}),
+        "speed": board.speed,
+        "language": board.language,
+        "music": _said(board.music),
+        **({"mark": str(board.mark)} if board.mark is not None else {}),
+        "scenes": [
+            {**_said(replace(scene, show=None)), type(scene.show).__name__.lower(): _said(scene.show)}  # type: ignore[arg-type]
+            for scene in board.scenes
+        ],
+    }
+
+
+def _said(value: Any) -> dict[str, Any]:
+    """A dataclass's members as JSON writes them, without those left empty."""
+
+    if not is_dataclass(value):
+        return {}
+    said = {}
+    for name, held in vars(value).items():
+        if held is None or held == "":
+            continue
+        said[name] = str(held) if isinstance(held, Path) else list(held) if isinstance(held, tuple) else held
+    return said
+
+
+def rules(data: Mapping[str, Any]) -> list[schema.Problem]:
+    """Each rule of the format a schema cannot state that ``data``, a document its schema takes, breaks."""
+
+    found = []
+
+    def broken(at: str, message: str) -> None:
+        found.append(schema.Problem(at, "rule", message))
+
+    music = data.get("music", {})
+    if "bed" in music and "file" in music:
+        broken("/music", "names a bed and a file, and one of them plays.")
+    if music.get("bed", BEDS[0]) not in BEDS:
+        broken("/music/bed", f"is not a bed Pageant has: {', '.join(BEDS)}.")
+    for index, scene in enumerate(data["scenes"]):
+        at = f"/scenes/{index}"
+        shows = [name for name in SHOWS if name in scene]
+        if len(shows) != 1:
+            broken(at, f"shows {' and '.join(shows) or 'nothing'}; a scene shows one of {', '.join(SHOWS)}.")
+        if index == 0 and scene.get("join") == "fade":
+            broken(f"{at}/join", "is a fade, and the first scene has none before it to fade from.")
+        if scene.get("silent"):
+            for member in ("spoken", "speed"):
+                if member in scene:
+                    broken(f"{at}/{member}", "is the voice's, and a silent scene's line is not spoken.")
+    return found
+
+
+def check(data: Any) -> None:
+    """Refuse, with every reason at once, a document the format's schema or its ``rules`` refuse."""
+
+    found = schema.problems(data, _SCHEMA) or rules(data)
+    if found:
+        raise Refused([_worded(problem, data) for problem in found])
+
+
+def named(index: int, text: str) -> str:
+    """A scene as a refusal names it: its number, from 1, and its line."""
+
+    return f"Scene {index + 1} (“{text if len(text) <= 50 else text[:49] + '…'}”)"
+
+
+def _worded(problem: schema.Problem, data: Any) -> str:
+    scene = re.match(r"/scenes/(\d+)", problem.at)
+    if scene is None:
+        return str(problem)
+    index = int(scene.group(1))
+    held = data["scenes"][index]
+    text = held.get("text") if isinstance(held, dict) else None
+    where = problem.at[scene.end() :]
+    return f"{named(index, text if isinstance(text, str) else '')}{', ' + where if where else ''}: {problem.message}"
+
+
+def read(data: Any) -> Storyboard:
+    """The storyboard a document says, or ``Refused`` with every reason."""
+
+    check(data)
+    page = data["page"]
+    return Storyboard(
+        page=bundle.Page(
+            folder=page.get("folder", page["slug"]),
+            slug=page["slug"],
+            title=page["title"],
+            summary=page["summary"],
+            body=page.get("body_markdown", ""),
+            category=page.get("category", "tutorials"),
+            tags=tuple(page.get("tags", ())),
+            youtube_url=page.get("youtube_url", ""),
+        ),
+        scenes=tuple(_scene(scene) for scene in data["scenes"]),
+        music=Music(**_known(Music, data.get("music", {}))),
+        **{name: data[name] for name in ("voice", "speed", "language", "mark") if name in data},
+    )
+
+
+def _known(kind: type, data: Mapping[str, Any]) -> dict[str, Any]:
+    """The members of ``data`` that ``kind`` has; a reader passes over the others."""
+
+    fields = kind.__dataclass_fields__  # type: ignore[attr-defined]
+    return {name: tuple(value) if isinstance(value, list) else value for name, value in data.items() if name in fields}
+
+
+def _scene(data: Mapping[str, Any]) -> Scene:
+    kind, said = next(
+        (kind, data[name]) for name, kind in zip(SHOWS, (Footage, Still, Card), strict=True) if name in data
+    )
+    words = {name: value for name, value in _known(Scene, data).items() if name != "show"}
+    return Scene(show=kind(**_known(kind, said)), **words)
+
+
+def read_file(file: Path) -> Storyboard:
+    """The storyboard a JSON file says, its files found from its own folder."""
+
+    def no_number(word: str) -> None:
+        raise ValueError(f"{word} is no number JSON has")
+
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"), parse_constant=no_number)
+    except ValueError as error:
+        raise Refused([f"{file} is not a JSON document: {error}"]) from None
+    return read(data).within(file.resolve().parent)
+
+
+__all__ = [
+    "BEDS",
+    "FORMAT",
+    "SHOWS",
+    "Card",
+    "Footage",
+    "Music",
+    "Refused",
+    "Scene",
+    "Still",
+    "Storyboard",
+    "check",
+    "document",
+    "named",
+    "read",
+    "read_file",
+    "rules",
+]

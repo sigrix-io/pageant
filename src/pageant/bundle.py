@@ -100,7 +100,7 @@ class LearningPath:
 def page_json(page: Page) -> dict[str, Any]:
     """``page`` as ``lesson.json``, or ``ManifestRefused`` with every reason its schema gives."""
 
-    data = _page_data(page)
+    data = page_data(page)
     _hold([(f"{page.folder}/{PAGE}", data, _PAGE_SCHEMA)])
     return data
 
@@ -117,7 +117,7 @@ def check(path: LearningPath) -> None:
     """Refuse, with every reason at once, a path that its schema, or any of its pages' schema, refuses."""
 
     _hold(
-        [(f"{page.folder}/{PAGE}", _page_data(page), _PAGE_SCHEMA) for page in path.lessons]
+        [(f"{page.folder}/{PAGE}", page_data(page), _PAGE_SCHEMA) for page in path.lessons]
         + [(PATH_PAGE, _path_data(path), _PATH_SCHEMA)]
     )
 
@@ -128,7 +128,9 @@ def _hold(documents: Iterable[tuple[str, Any, dict[str, Any]]]) -> None:
         raise ManifestRefused(found)
 
 
-def _page_data(page: Page) -> dict[str, Any]:
+def page_data(page: Page) -> dict[str, Any]:
+    """``page`` as ``lesson.json`` says it, held to nothing yet (``page_json`` holds it)."""
+
     data: dict[str, Any] = {
         "format": LESSON_FORMAT,
         "slug": page.slug,
@@ -211,6 +213,7 @@ __all__ = [
     "Page",
     "check",
     "pack",
+    "page_data",
     "page_json",
     "path_json",
     "write_page",

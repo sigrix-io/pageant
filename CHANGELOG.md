@@ -26,6 +26,15 @@ described in `VERSIONING.md`.
 
 ### Added
 
+- `pageant short STORYBOARD`: a vertical video made from files (`pageant.storyboard`, `pageant.short`). A storyboard
+  is a page, a voice, music and scenes in order, each a line and a `Footage`, a `Still` or a `Card`. Each line is
+  spoken on its own and its scene lasts as long, or as long as a `silent` one takes to read; ffmpeg cuts, crops
+  and joins the pictures, by a cut or a cross-fade, and the captions are painted over nothing and laid over
+  them in the one encode. Every input is converted to BT.709. A file that is missing, too small or too short
+  stops the run, naming the scene, with nothing written.
+- The storyboard's format, `pageant-storyboard/1`, in `SPEC.md`, with its schema and its case table
+  (`schemas/1/storyboard.*.json`); `pageant.storyboard.check` holds a document to it. `pageant example` writes an
+  example storyboard, `short.py`, beside the example lesson.
 - Pageant's own typeface: the overlay's captions, label and cards, the title card, the thumbnail and the terminal
   are set in Inter and JetBrains Mono (SIL Open Font License 1.1, subsets of the variable files, 114 KB in all,
   named in `NOTICE`) that the wheel carries, not in what the recording machine has installed. The studio adds

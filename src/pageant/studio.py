@@ -75,6 +75,8 @@ PICTURE_TAGS = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc
 #: A keyframe at least every two seconds at 60 frames a second, and four reference frames, which keeps a 1080p60
 #: file at level 4.2 (x264's default of five makes it 5.0).
 KEYFRAMES = ("-g", str(2 * FPS), "-refs", "4")
+#: How a video's picture is encoded, once: a lesson's, and a storyboard's (``short.py``).
+ENCODER = ("-c:v", "libx264", "-preset", "slow", "-crf", "20", *KEYFRAMES, *PICTURE_TAGS)
 #: The largest thumbnail YouTube takes, in bytes: 2 MB.
 THUMBNAIL_BYTES = 2 * 1024 * 1024
 #: A voice starts a moment after its caption fades in, and the next line waits a breath after it.
@@ -342,7 +344,7 @@ class _Caption:
     words: tuple[tuple[str, float, float], ...] = ()
 
 
-def _said(text: str, clip: narrate.Clip, start: float) -> tuple[tuple[str, float, float], ...]:
+def said(text: str, clip: narrate.Clip, start: float) -> tuple[tuple[str, float, float], ...]:
     """The words of ``text`` with the times its ``clip``, which begins at ``start``, says them; none where
     the clip holds a different number of words."""
 
@@ -736,7 +738,7 @@ class Studio:
         await self._voice_free()
         start = self.clock() + VOICE_LEAD
         text = self.lesson.narration[key]["text"]
-        self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, _said(text, clip, start)))
+        self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, said(text, clip, start)))
         length = self._speak(clip)
         shown = 0.0
         for count, share in enumerate(shares, start=1):
@@ -814,11 +816,11 @@ class Studio:
         self._close_caption()
         caption = _Caption(self.clock(), text)
         if clip:
-            caption.words = _said(text, clip, self.clock() + VOICE_LEAD)
+            caption.words = said(text, clip, self.clock() + VOICE_LEAD)
         self.captions.append(caption)
         self._caption = text
         await self._show()
-        natural = self._speak(clip) if clip else max(2.4, len(text) * 0.06)
+        natural = self._speak(clip) if clip else timeline.reading_seconds(text)
         if clip:
             caption.spoken = natural
         await self._wait(natural if hold_ms is None else hold_ms / 1000)
@@ -831,7 +833,7 @@ class Studio:
             await self._voice_free()
             start = self.clock() + VOICE_LEAD
             text = self.lesson.narration[key]["text"]
-            self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, _said(text, clip, start)))
+            self.spoken_only.append(timeline.Cue(start, start + clip.seconds + 0.3, text, said(text, clip, start)))
             await self._wait(self._speak(clip))
         await self.sleep(extra_ms)
 
@@ -1077,7 +1079,7 @@ class Studio:
         await self.sleep(300)
 
 
-async def _set_screen(film: Film, screen: Screen) -> None:
+async def set_screen(film: Film, screen: Screen) -> None:
     """Give the page ``screen``: its size in CSS pixels, at the browser's own scale.
 
     The headless shell opens every page in a window of the same size, whatever ``--window-size``
@@ -1149,7 +1151,7 @@ async def _staged(
             page.set_default_timeout(WAIT_SECONDS * 1000)
             # The film paints from before the first page loads: a page loads only as frames are painted.
             film = Film(await context.new_cdp_session(page), frames, screen=screen)
-            await _set_screen(film, screen)
+            await set_screen(film, screen)
             # A caption is drawn into the picture unless the YouTube cut leaves it out, or the lesson does.
             studio = Studio(
                 page,
@@ -1211,8 +1213,14 @@ def picture_address(lesson: Lesson, name: str) -> str:
     if file is None:
         held = ", ".join(repr(known) for known in sorted(lesson.pictures)) or "none"
         raise ValueError(f"A card names the picture {name!r}; Lesson.pictures holds {held}.")
-    kind = PICTURE_TYPES[Path(file).suffix.lower()]
-    return f"data:{kind};base64,{base64.b64encode(Path(file).read_bytes()).decode('ascii')}"
+    return data_address(Path(file))
+
+
+def data_address(file: Path) -> str:
+    """A picture's file as a ``data:`` address, of the type its suffix names (``PICTURE_TYPES``)."""
+
+    kind = PICTURE_TYPES[file.suffix.lower()]
+    return f"data:{kind};base64,{base64.b64encode(file.read_bytes()).decode('ascii')}"
 
 
 async def _open(studio: Studio) -> None:
@@ -1393,8 +1401,7 @@ async def record(
         *("-f", "concat", "-safe", "0", "-i", str(work / "frames.txt")),
         # A zoomed frame is taken a few pixels larger than the frame (``film.SPARE``): its top-left is the frame.
         *("-vf", f"crop={width}:{height}:0:0,{PICTURE_FILTER}", "-fps_mode", "cfr", "-r", str(FPS)),
-        *("-c:v", "libx264", "-preset", "slow", "-crf", "20", *KEYFRAMES, *PICTURE_TAGS, "-movflags", "+faststart"),
-        str(picture),
+        *(*ENCODER, "-movflags", "+faststart", str(picture)),
     )
     bed = None
     if sound:
