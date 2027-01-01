@@ -74,7 +74,15 @@ class Tone:
 
 @pytest.fixture(autouse=True)
 def _own_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    # The voice's alone: XDG_CACHE_HOME would move Playwright's browsers too.
+    monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache")
+
+
+def test_every_matrix_is_named_as_every_ffmpeg_names_it() -> None:
+    # The names ffmpeg's documentation gives the scale filter's in_color_matrix.
+    documented = {"bt709", "fcc", "bt601", "bt470", "smpte170m", "smpte240m", "bt2020"}
+
+    assert set(short.MATRICES.values()) <= documented
 
 
 def _ffmpeg(*arguments: str) -> bytes:

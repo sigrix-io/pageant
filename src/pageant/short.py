@@ -53,11 +53,12 @@ SPOKEN_LEAST = studio.VOICE_LEAD + studio.VOICE_GAP
 SLACK = 0.1
 #: The containers of the pictures a still may be, as ffprobe names them.
 PICTURES = frozenset({"png_pipe", "jpeg_pipe", "webp_pipe", "image2"})
-#: What ffmpeg's scale filter calls each YUV matrix a file may be tagged with.
+#: What ffmpeg's scale filter calls each YUV matrix a file may be tagged with. BT.601's has two names in a file
+#: and one here, as not every ffmpeg's filter knows the other (``bt470bg``).
 MATRICES = {
     "bt709": "bt709",
-    "smpte170m": "smpte170m",
-    "bt470bg": "bt470bg",
+    "smpte170m": "bt601",
+    "bt470bg": "bt601",
     "smpte240m": "smpte240m",
     "fcc": "fcc",
     "bt2020nc": "bt2020",
@@ -320,7 +321,7 @@ def to_bt709(media: Media, focus: Sequence[float] = (0.5, 0.5)) -> str:
         return ",".join([*square, cover, crop, linear, *down, "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p", TAGS])
     source = ""
     if not media.pixels.startswith(("rgb", "bgr", "gbr", "argb", "abgr", "pal")):
-        untagged = "bt470bg" if media.pixels.startswith("yuvj") else "bt709"
+        untagged = "bt601" if media.pixels.startswith("yuvj") else "bt709"
         full = media.full or media.pixels.startswith("yuvj")
         source = f":in_color_matrix={MATRICES.get(media.matrix, untagged)}:in_range={'full' if full else 'tv'}"
     filters = [*square, f"{cover}{source}:out_color_matrix=bt709:out_range=tv", "format=yuv420p", crop]
