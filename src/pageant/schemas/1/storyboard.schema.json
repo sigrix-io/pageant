@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sigrix.io/schemas/pageant/1/storyboard.schema.json",
+  "title": "A storyboard, format pageant-storyboard/1",
+  "description": "A vertical video as its scenes in order, each a line and what it shows, which pageant short renders. A reader ignores a member it does not know and refuses a format it does not know. Some rules no schema here states, and SPEC.md lists them: a scene shows one of footage, still and card; the first scene has nothing to fade from; a silent scene has no spoken words; and the files a storyboard names have to be there and fit.",
+  "$comment": "A pattern that holds a whole value ends in (?![\\s\\S]), which is the end of the text in every regular expression engine; $ is not, since in some it also matches before a final line break.",
+  "type": "object",
+  "required": ["format", "page", "scenes"],
+  "properties": {
+    "format": {
+      "const": "pageant-storyboard/1",
+      "description": "The format and its major version. A reader refuses a format it does not know."
+    },
+    "page": {
+      "type": "object",
+      "required": ["slug", "title", "summary"],
+      "description": "The video's page: the folder it is written into, its title and its summary. Its members are a lesson's (lesson.schema.json), and folder.",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])",
+          "maxLength": 120,
+          "description": "The folder the video is written into: lowercase letters and digits, in words joined by single hyphens. The slug, unless it says."
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])",
+          "maxLength": 120,
+          "description": "The video's name for an upload: lowercase letters and digits, in words joined by single hyphens, such as notebook-short."
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 200,
+          "description": "The video's title, which is not blank."
+        },
+        "summary": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 600,
+          "description": "A sentence or two about the video. Not blank."
+        },
+        "category": {
+          "enum": ["foundations", "tutorials", "patterns", "seller", "buyer", "case"],
+          "description": "The section of the learning site the page is filed under: tutorials, unless it says."
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])",
+            "maxLength": 32
+          },
+          "description": "At most eight tags, each once, and each lowercase letters and digits in words joined by single hyphens, at most 32 characters."
+        },
+        "body_markdown": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "The page's text under its video, in Markdown."
+        },
+        "youtube_url": {
+          "type": "string",
+          "pattern": "^https://(?:www\\.youtube\\.com/watch\\?v=|youtu\\.be/)[A-Za-z0-9_-]{11}(?![\\s\\S])",
+          "description": "The same video on YouTube, once it is there: https://www.youtube.com/watch?v=<id> or https://youtu.be/<id>."
+        }
+      }
+    },
+    "voice": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 60,
+      "description": "The voice that speaks the lines, by name: af_heart, unless it says."
+    },
+    "speed": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 2,
+      "description": "How fast the voice speaks, 1 being its own pace."
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-z0-9]+)*(?![\\s\\S])",
+      "maxLength": 16,
+      "description": "The lines' language, such as en-us: what the voice speaks in, and the audio track's language tag."
+    },
+    "music": {
+      "type": "object",
+      "description": "What plays under the lines. A storyboard that leaves it out has the calm bed.",
+      "properties": {
+        "bed": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])",
+          "maxLength": 32,
+          "description": "One of Pageant's own beds, by name: calm; seeded, the calm bed in a key and at a tempo drawn from the page's folder; or none, for no music."
+        },
+        "file": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 500,
+          "description": "An audio file in place of a bed, looped to the video's length and faded out."
+        },
+        "level": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1,
+          "description": "How much of the track the mix keeps: 0.14, unless it says."
+        },
+        "duck": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "How far the voice presses the music down: 1, unless it says, and 0 not at all."
+        }
+      }
+    },
+    "mark": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 500,
+      "description": "The product's mark, an SVG, PNG, JPEG or WebP file, which the cards draw."
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "description": "The scenes, in order.",
+      "items": {
+        "type": "object",
+        "required": ["text"],
+        "description": "A scene: a line, and what it shows, which is one of footage, still and card.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 200,
+            "description": "The line, as the caption shows it. Not blank."
+          },
+          "spoken": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 400,
+            "description": "What the voice says, where it says the line differently."
+          },
+          "speed": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2,
+            "description": "How fast the voice speaks this line, in place of the storyboard's speed."
+          },
+          "silent": {
+            "type": "boolean",
+            "description": "Whether the line is shown and not spoken: its scene then lasts as long as the line takes to read."
+          },
+          "join": {
+            "enum": ["cut", "fade"],
+            "description": "How the scene before gives way to this one: a cut, unless it says, or a cross-fade of half a second."
+          },
+          "footage": {
+            "type": "object",
+            "required": ["file"],
+            "description": "A video clip, cut to the scene's length, its own sound dropped.",
+            "properties": {
+              "file": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 500,
+                "description": "The clip's file, from the storyboard's own folder."
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Where in the clip the scene starts, in seconds: 0, unless it says."
+              },
+              "loop": {
+                "type": "boolean",
+                "description": "Whether a clip that ends before its scene starts again from its beginning. Nothing loops unasked."
+              },
+              "focus": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": 0, "maximum": 1 },
+                "description": "The point the picture is cropped about, as shares of its width and its height: [0.5, 0.5], its middle, unless it says."
+              }
+            }
+          },
+          "still": {
+            "type": "object",
+            "required": ["file"],
+            "description": "A picture, held with a slow move in.",
+            "properties": {
+              "file": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 500,
+                "description": "The picture's file, a PNG, JPEG or WebP, from the storyboard's own folder."
+              },
+              "focus": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": 0, "maximum": 1 },
+                "description": "The point the picture is cropped about and moved in on, as shares of its width and its height: [0.5, 0.5], its middle, unless it says."
+              }
+            }
+          },
+          "card": {
+            "type": "object",
+            "required": ["title"],
+            "description": "A title card, drawn by Pageant.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 120,
+                "description": "The card's title. Not blank."
+              },
+              "kicker": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "A few words over the title."
+              },
+              "sub": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "A sentence under the title."
+              },
+              "points": {
+                "type": "array",
+                "maxItems": 6,
+                "items": { "type": "string", "pattern": "\\S", "maxLength": 80 },
+                "description": "A short list under them, numbered: at most six, each at most 80 characters."
+              },
+              "checks": {
+                "type": "boolean",
+                "description": "Whether the points are ticked rather than numbered."
+              },
+              "picture": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 500,
+                "description": "A picture over the words: an SVG, PNG, JPEG or WebP file."
+              },
+              "mark": {
+                "type": "boolean",
+                "description": "Whether the card draws the storyboard's mark: true, unless it says."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

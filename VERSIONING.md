@@ -16,6 +16,9 @@ The bundle and pack formats are Sigrix's, and each file says its own version (`"
 "sigrix-lesson/1"`, `"sigrix-learning-path/1"`). Pageant writes the versions Sigrix's import reads,
 and moves to a new one only once that import reads it. `SPEC.md` says what a new version is.
 
+The storyboard format is Pageant's own (`"format": "pageant-storyboard/1"`): `pageant short` reads it. A new
+member or a new bed keeps its version; a storyboard that stops rendering is a MAJOR change.
+
 ## The schemas
 
 Each format's JSON Schema declares an `$id` under `https://sigrix.io/schemas/pageant/`, followed

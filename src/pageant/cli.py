@@ -3,6 +3,7 @@
     pageant example notebook                 # a lesson to start from, written into notebook/
     pageant rehearse notebook/lesson.py      # its steps run through quickly, nothing spoken or filmed
     pageant record notebook/lesson.py        # the lesson the file names as LESSON, into notebook/out/
+    pageant short notebook/short.py          # the vertical video the file names as STORYBOARD, into notebook/out/
     pageant pack notebook/pages.py           # the path the file names as PATH, as notebook/out/lessons.zip
     pageant youtube-text notebook/pages.py   # each lesson's youtube.txt, from PATH and PRODUCT (and SHORTS)
     pageant auth youtube                     # sign in to YouTube once, and print the settings to keep
@@ -137,6 +138,25 @@ def _rehearse(args: argparse.Namespace) -> int:
     made = asyncio.run(
         studio.rehearse(lesson, _out(args, args.lesson), chromium=args.chromium, keep_work=args.keep_work)
     )
+    sys.stdout.write(json.dumps(made, indent=2, ensure_ascii=False) + "\n")
+    return 0
+
+
+def _short(args: argparse.Namespace) -> int:
+    _takes("Rendering a storyboard", ffmpeg=True)
+    from pageant import short, storyboard
+
+    file: Path = args.storyboard
+    try:
+        if file.suffix.lower() == ".json":
+            if not file.is_file():
+                raise Refused(f"There is no file at {file}.")
+            board = storyboard.read_file(file)
+        else:
+            board = _named(load(file), file, "STORYBOARD", storyboard.Storyboard).within(file.resolve().parent)
+        made = asyncio.run(short.render(board, _out(args, file), chromium=args.chromium, keep_work=args.keep_work))
+    except storyboard.Refused as refused:
+        raise Refused(str(refused)) from None
     sys.stdout.write(json.dumps(made, indent=2, ensure_ascii=False) + "\n")
     return 0
 
@@ -304,6 +324,21 @@ def _parser() -> argparse.ArgumentParser:
     rehearse.add_argument("--keep-work", action="store_true", help="keep the app's work folder")
     rehearse.set_defaults(run=_rehearse)
 
+    short = commands.add_parser(
+        "short", help="render a storyboard, scenes made from files you have, as a vertical video"
+    )
+    short.add_argument(
+        "storyboard", type=Path, help="a Python file naming STORYBOARD, or a pageant-storyboard/1 document (.json)"
+    )
+    short.add_argument("--out", type=Path, help="where the video's folder is written (default: out/ beside the file)")
+    short.add_argument(
+        "--chromium",
+        default=os.environ.get("PAGEANT_CHROMIUM"),
+        help="a Chromium headless shell (chrome-headless-shell) to draw with instead of Playwright's (or PAGEANT_CHROMIUM)",
+    )
+    short.add_argument("--keep-work", action="store_true", help="keep the captions' frames, the cards and the audio")
+    short.set_defaults(run=_short)
+
     pack = commands.add_parser("pack", help="zip the recorded lessons of the path a pages file names as PATH")
     pack.add_argument("pages", type=Path, help="the pages file")
     pack.add_argument("--out", type=Path, help=out)
@@ -349,7 +384,9 @@ def _parser() -> argparse.ArgumentParser:
     resolve.add_argument("--ledger", type=Path, help="the ledger of what was uploaded (default: in --out)")
     resolve.set_defaults(run=_resolve)
 
-    example = commands.add_parser("example", help="write the example lesson into a new folder, to record and change")
+    example = commands.add_parser(
+        "example", help="write the example lesson and storyboard into a new folder, to record and change"
+    )
     example.add_argument("folder", type=Path, help="the folder to write it into")
     example.set_defaults(run=_example)
     return parser

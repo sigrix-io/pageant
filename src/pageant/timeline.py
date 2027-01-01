@@ -51,6 +51,12 @@ class Mark:
     title: str
 
 
+def reading_seconds(text: str) -> float:
+    """How long a line nothing speaks is held, for a viewer to read it: 60 ms a character, and never under 2.4 s."""
+
+    return max(2.4, len(text) * 0.06)
+
+
 def vtt_time(seconds: float) -> str:
     """``01:02:05.500``, as WebVTT writes a time; a time before the video's start is its start."""
 

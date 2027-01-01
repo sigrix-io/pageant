@@ -1,4 +1,4 @@
-"""The lesson format's two JSON Schemas, their case tables, and the writer held to them (``pageant.schema``).
+"""The formats' JSON Schemas, their case tables, and the writer held to them (``pageant.schema``).
 
 A bundle's ``lesson.json`` and a pack's ``path.json`` are a format two programs share: Pageant
 writes it, and a learning site's import reads it. Each document has a JSON Schema and a case
@@ -27,13 +27,15 @@ from typing import Any
 import jsonschema
 import pytest
 
-from pageant import bundle, schema
+from pageant import bundle, schema, storyboard
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = (schema.LESSON, schema.PATH)
+NAMES = (schema.LESSON, schema.PATH, schema.STORYBOARD)
+#: The two documents a learning site reads, which ``bundle.py`` writes.
+WRITTEN = (schema.LESSON, schema.PATH)
 SCHEMAS = {name: schema.load(name) for name in NAMES}
 TABLES = {name: schema.cases(name) for name in NAMES}
-FORMATS = {schema.LESSON: bundle.LESSON_FORMAT, schema.PATH: bundle.PATH_FORMAT}
+FORMATS = {schema.LESSON: bundle.LESSON_FORMAT, schema.PATH: bundle.PATH_FORMAT, schema.STORYBOARD: storyboard.FORMAT}
 
 
 def _apply(document: Any, case: dict[str, Any]) -> Any:
@@ -286,7 +288,7 @@ def _cannot_write(name: str, case: dict[str, Any]) -> str:
     return ""
 
 
-WRITABLE = [(name, case) for name, case in INVALID if not _cannot_write(name, case)]
+WRITABLE = [(name, case) for name, case in INVALID if name in WRITTEN and not _cannot_write(name, case)]
 
 
 @pytest.mark.parametrize(("name", "case"), WRITABLE, ids=[f"{n}: {c['name']}" for n, c in WRITABLE])
@@ -307,7 +309,9 @@ def test_what_the_writer_cannot_be_given_is_only_what_a_page_cannot_say() -> Non
     """The cases left out above are the ones a page or a path cannot carry, and no more: their format, a
     member left out, a read time (a page has none), and a value its field's type forbids."""
 
-    skipped = {(name, case["name"]): _cannot_write(name, case) for name, case in INVALID if _cannot_write(name, case)}
+    skipped = {
+        (name, case["name"]): why for name, case in INVALID if name in WRITTEN and (why := _cannot_write(name, case))
+    }
 
     assert len(WRITABLE) >= 30, "most refusals are ones a page or a path can make"
     assert set(skipped.values()) == {
@@ -324,7 +328,10 @@ def test_what_the_writer_cannot_be_given_is_only_what_a_page_cannot_say() -> Non
     }
 
 
-@pytest.mark.parametrize(("name", "case_name"), VALID, ids=[f"{n}: {c}" for n, c in VALID])
+SAYABLE = [(name, case_name) for name, case_name in VALID if name in WRITTEN]
+
+
+@pytest.mark.parametrize(("name", "case_name"), SAYABLE, ids=[f"{n}: {c}" for n, c in SAYABLE])
 def test_the_writer_writes_what_the_table_takes_as_the_table_says_it(name: str, case_name: str) -> None:
     """Every document the table takes, as far as a page or a path can say it: a page has no read time,
     and neither says a member the format does not name."""
@@ -392,7 +399,7 @@ def test_every_schema_and_table_ships_and_nothing_else_is_there() -> None:
     assert shipped == sorted(f"{name}.{kind}.json" for name in NAMES for kind in ("schema", "cases"))
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", WRITTEN)
 def test_the_spec_states_every_member_and_every_limit_of_each_schema(name: str) -> None:
     spec = (ROOT / "SPEC.md").read_text(encoding="utf-8")
     heading = {schema.LESSON: "### `lesson.json`", schema.PATH: "### `path.json`"}[name]
@@ -408,3 +415,46 @@ def test_the_spec_states_every_member_and_every_limit_of_each_schema(name: str) 
             assert f"{limit:,}" in rows[member], (member, limit)
         required = member in SCHEMAS[name]["required"]
         assert ("| yes |" in rows[member]) == required, member
+
+
+#: The tables of a storyboard's members in the spec, by heading, and where each is in the schema.
+STORYBOARD_TABLES = {
+    "### A storyboard's members": (),
+    "### `page`": ("page",),
+    "### `music`": ("music",),
+    "### A scene": ("scenes", "*"),
+    "### `footage`": ("scenes", "*", "footage"),
+    "### `still`": ("scenes", "*", "still"),
+    "### `card`": ("scenes", "*", "card"),
+}
+
+
+@pytest.mark.parametrize("heading", STORYBOARD_TABLES)
+def test_the_spec_states_every_member_and_every_limit_of_a_storyboard(heading: str) -> None:
+    spec = (ROOT / "SPEC.md").read_text(encoding="utf-8")
+    section = re.split(r"\n#{2,3} ", spec.split(f"{heading}\n", 1)[1], maxsplit=1)[0]
+    rows = {match.group(1): match.group(0) for match in re.finditer(r"^\| `(\w+)` \|.*$", section, re.MULTILINE)}
+    held = SCHEMAS[schema.STORYBOARD]
+    for step in STORYBOARD_TABLES[heading]:
+        held = held["items"] if step == "*" else held["properties"][step]
+
+    assert list(rows) == list(held["properties"]), "the spec's table names each member, in the schema's order"
+    for member, rule in held["properties"].items():
+        inner = rule.get("items", {})
+        limits = [rule[key] for key in ("maxLength", "minimum", "maximum", "maxItems") if key in rule]
+        limits += [inner[key] for key in ("maxLength", "maximum") if key in inner]
+        for limit in limits:
+            assert f"{limit:,}" in rows[member], (member, limit)
+        assert ("| yes |" in rows[member]) == (member in held.get("required", ())), member
+
+
+def test_a_storyboards_page_has_a_lessons_rules() -> None:
+    def rules(members: dict[str, Any]) -> dict[str, Any]:
+        said = {"title", "description"}
+        return {name: {key: value for key, value in rule.items() if key not in said} for name, rule in members.items()}
+
+    page = rules(SCHEMAS[schema.STORYBOARD]["properties"]["page"]["properties"])
+    lesson = rules(SCHEMAS[schema.LESSON]["properties"])
+
+    assert page.pop("folder") == page["slug"]
+    assert page == {name: rule for name, rule in lesson.items() if name not in {"format", "read_minutes"}}

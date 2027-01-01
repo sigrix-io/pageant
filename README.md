@@ -352,6 +352,67 @@ film.before = before
 Rolling from a step that has waited for a frame instead keeps the frame being painted by then, whose
 hook has already run: the page, drawn for a time before 0, is the video's first frame.
 
+### A vertical video from files you have
+
+A lesson films a product's page. A **storyboard** is a vertical video made of files: clips, pictures and
+cards, each under a line.
+
+```bash
+pageant short notebook/short.py
+```
+
+renders the storyboard the file names as `STORYBOARD` into `notebook/out/notebook-short/`, a folder as
+`pageant record` writes: `video.mp4` (1080×1920, 60 fps, H.264 and AAC), `cover.jpg` (its first frame),
+`captions.vtt`, `report.md` and `report.json` (which lists each scene's first frame and length), and
+`lesson.json`, its page. It takes the `record` extra and
+ffmpeg, as recording does. `pageant example` writes one beside the example lesson, made of cards and a
+picture of the example's page.
+
+```python
+from pageant.storyboard import Card, Footage, Scene, Still, Storyboard
+
+STORYBOARD = Storyboard(
+    page=pages.NOTEBOOK_SHORT,
+    mark="site/mark.svg",
+    scenes=(
+        Scene("Notes pile up.", Footage("desk.mp4", start=2, focus=(0.5, 0.4))),
+        Scene("Notebook keeps them on one page.", Still("notebook.png"), join="fade"),
+        Scene("Try it today.", Card("Notebook", sub="One page"), silent=True),
+    ),
+)
+```
+
+- **A scene is a line and what it shows.** `text` is the caption, and `spoken` what the voice says instead,
+  if anything. Each line is spoken on its own, and its scene lasts as long as it does, with the lead and the
+  breath a lesson's line has, so a picture stays on its own line. A `silent` line is shown and not spoken,
+  for as long as it takes to read.
+- **`Footage(file)`** is cut to its scene from `start`, scaled and cropped to cover the frame about `focus` (shares
+  of its width and height; its middle unless it says), and its own sound is dropped. Nothing loops unless it
+  is asked to (`loop=True`). **`Still(file)`** is a PNG, JPEG or WebP, held with a slow move in on its `focus`.
+  **`Card(title, ...)`** is a lesson's title card, with `kicker`, `sub`, `points`, `checks` and a `picture`'s
+  file, drawn above its line.
+- **Scenes are cut together**, or cross-faded over half a second with `join="fade"`. The fade starts where the new
+  line does, and the scene before runs on under it, so its clip has to last that half second more.
+- **Every input is converted to BT.709**, high dynamic range included, which takes an ffmpeg built with `zscale`.
+- **The sound** is a lesson's mix at -14 LUFS, where Shorts play. `music=Music(bed="seeded")` is a bed of the
+  video's own, `"none"` is no music, and `Music(file="score.mp3")` plays a file. A storyboard with no spoken
+  line has its music and no voice.
+- **`voice`, `speed`, `language` and `pronounce`** are a lesson's.
+
+A storyboard that cannot be rendered stops, naming every scene at fault, with nothing written and an earlier
+video left as it was. A file that is missing, smaller than the frame, or too short for a silent line is found
+before anything is spoken. What a spoken line lasts is known once it is spoken, so its clip is measured then,
+before anything is drawn; the lines are kept in the voice's cache, so the next run does not speak them again.
+
+The same storyboard may be a JSON document, `pageant-storyboard/1`, which `pageant short board.json` renders.
+[`SPEC.md`](SPEC.md#a-storyboard) is the format, with a JSON Schema and a case table, and
+`pageant.storyboard.check` holds a document to it with nothing but the standard library: a program that drafts
+storyboards can check its drafts before anyone renders one. A Python file can say two things more, a voice that
+is not a name and `pronounce`. Whose the clips, the pictures and the music are is the storyboard's own business.
+
+Its upload is a Short's: name its page in `SHORTS` (below), and `pageant youtube-text` and `pageant publish
+youtube` take it as they take a vertical lesson.
+
 ### Rehearsing
 
 ```bash
@@ -568,12 +629,13 @@ scripted: its page is the one it films, and its command really runs.
 | --- | --- |
 | `pageant record LESSON.py [--out DIR] [--chromium PATH] [--keep-work]` | records the lesson the file names as `LESSON` into `out/` beside it; `--chromium` (or `PAGEANT_CHROMIUM`) drives a Chromium headless shell already installed (`chrome-headless-shell`) rather than Playwright's, and `--keep-work` keeps the frames, the audio and the app's work folder |
 | `pageant rehearse LESSON.py [--out DIR] [--chromium PATH] [--keep-work]` | runs the lesson through as `record` would, with nothing spoken or filmed and its long waits cut short, and stops where `record` would, keeping the page as `failure.png` in its folder in `out/`; `--keep-work` keeps the app's work folder |
+| `pageant short STORYBOARD [--out DIR] [--chromium PATH] [--keep-work]` | renders a storyboard, a Python file naming `STORYBOARD` or a `pageant-storyboard/1` document (`.json`), as a vertical video in a folder of its own in `out/` beside it; `--chromium` is as for `record`, and `--keep-work` keeps the captions' frames, the cards and the audio |
 | `pageant pack PAGES.py [--out DIR] [--zip FILE]` | zips the recorded lessons of `PATH`, as `out/lessons.zip` unless `--zip` names another |
 | `pageant youtube-text PAGES.py [--out DIR] [--link SLUG=URL ...]` | writes each recorded lesson's `youtube.txt` from `PATH` and `PRODUCT`, and each Short's that `SHORTS` names |
 | `pageant auth youtube [--port N]` | signs in to YouTube once, in a browser, and prints the settings to keep |
 | `pageant publish youtube PAGES.py\|FOLDER [--playlist NAME] [--out DIR] [--ledger FILE]` | uploads each recorded lesson of `PATH`, then each Short, or one lesson's folder, once each, private, with its thumbnail and subtitles, the path's lessons into the playlist in its order |
 | `pageant resolve youtube SLUG (--video ID \| --not-uploaded) [--out DIR] [--ledger FILE]` | records what became of an upload whose fate is unknown |
-| `pageant example FOLDER` | writes the example lesson into a new folder, to record and change |
+| `pageant example FOLDER` | writes the example lesson and the example storyboard into a new folder, to record and change |
 
 To hear how the voice says a line, and see the phonemes it reads and when it says each word, before a
 lesson says it:
@@ -617,9 +679,12 @@ It is skipped without the `record` extra and a headless shell (`playwright insta
 one `PAGEANT_CHROMIUM` names), and CI's studio job runs it,
 where `PAGEANT_STUDIO_TESTS=required` fails a skip. CI's record job rehearses and films the
 example lesson from a fresh install of the wheel, on Linux, and keeps the video as an artifact of
-the run. `tests/test_boundary.py` fails if the engine names a product it films, and
+the run; it renders the example storyboard too, and `tests/short_check.py` reads the video back: its length
+against its lines, its colour tags, and the frame each scene changes at. `tests/test_short.py` renders
+storyboards of its own beside the studio's tests. `tests/test_boundary.py` fails if the engine names a product it films, and
 `tests/test_schemas.py` holds the schemas and their case tables to Pageant's checker, to a
-reference implementation of JSON Schema, to the writer and to `SPEC.md`.
+reference implementation of JSON Schema, to the writer and to `SPEC.md`, as `tests/test_storyboard.py` holds the
+storyboard's check to its table.
 
 ## License
 

@@ -295,6 +295,22 @@
       if (!ensure() || !shown.card || !shown.card.picture) return Promise.resolve(true);
       return ui.figure.decode().then(() => true, () => false);
     },
+    // A card for a storyboard's scene (short.py), drawn at once and laid out in the room above the caption
+    // its line will have, which is not drawn: the film paints that on its own, over nothing. Whether the
+    // card's pictures drew, and whether its words fit the room.
+    plate(spec, caption) {
+      ensure();
+      ui.cap.textContent = caption;
+      const room = ui.cap.offsetTop - 16;
+      shown.card = spec;
+      instantly(() => draw.card());
+      css(ui.card, { boxSizing: "border-box", paddingBottom: innerHeight - room + "px" });
+      const boxes = [ui.words, ui.figure].map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+      const fits = Math.min(...boxes.map((r) => r.top)) >= 12 && Math.max(...boxes.map((r) => r.bottom)) <= room;
+      const pictures = [ui.logo, ui.figure].filter((el) => el.style.display !== "none");
+      return Promise.all(pictures.map((el) => el.decode())).then(() => ({ drawn: true, fits }),
+        () => ({ drawn: false, fits }));
+    },
     // The pointer drawn at (x, y) with no mouse event the page sees: a step on its way somewhere.
     point(x, y) {
       shown.at = [x, y];

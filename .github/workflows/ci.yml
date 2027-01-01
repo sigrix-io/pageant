@@ -57,7 +57,7 @@ jobs:
       - run: python -m mypy
       # The example is a project of its own, whose lesson imports the pages beside it.
       - name: The example lesson, as a copy of it is checked
-        run: python -m mypy --no-namespace-packages src/pageant/example/pages.py src/pageant/example/lesson.py
+        run: python -m mypy --no-namespace-packages src/pageant/example/pages.py src/pageant/example/lesson.py src/pageant/example/short.py
 
   # The tests with the record extra installed, a Chromium to drive and ffmpeg, which the test job
   # has none of: tests/test_studio.py runs the studio's steps in Chromium (a lesson that goes from
@@ -141,10 +141,30 @@ jobs:
           # Refuses chapters YouTube would not show: fewer than three, or one under ten seconds.
           fresh/bin/pageant youtube-text notebook/pages.py
           fresh/bin/pageant pack notebook/pages.py
+      # The example storyboard, in the same voice: 1080x1920, tagged BT.709, as long as its lines to the
+      # frame, each scene changing where its line starts, read from the video itself.
+      - name: Render the example storyboard, and read its video back
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          fresh/bin/pageant short notebook/short.py
+          short=notebook/out/notebook-short
+          for name in video.mp4 cover.jpg captions.vtt lesson.json report.json report.md; do
+            test -s "$short/$name" || { echo "::error::$short/$name is missing or empty"; exit 1; }
+          done
+          cat "$short/report.md"
+          python3 "$GITHUB_WORKSPACE/tests/short_check.py" "$short"
+          sound=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate -of csv=p=0 "$short/video.mp4")
+          test "$sound" = "aac,48000"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: example-lesson
           path: ${{ runner.temp }}/notebook/out/first-note/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: example-short
+          path: ${{ runner.temp }}/notebook/out/notebook-short/
           if-no-files-found: error
 
   # The aggregate gate. One check to require on main, so adding a job or an
