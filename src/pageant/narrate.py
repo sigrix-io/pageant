@@ -410,7 +410,9 @@ class Voice:
     def style(self) -> np.ndarray:
         """The blend's style vector: its voices' own, each taken at its share and added."""
 
-        return np.sum([self._style_of(name) * share for name, share in self.shares.items()], axis=0, dtype=np.float32)
+        styles = [self._style_of(name) * share for name, share in self.shares.items()]
+        blended: np.ndarray = np.sum(styles, axis=0, dtype=np.float32)
+        return blended
 
     def say(self, words: str, path: Path, speed: float | None = None) -> Said:
         """Speak ``words`` into ``path`` (at ``speed``, or the voice's own), and answer each word said with
