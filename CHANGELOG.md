@@ -32,6 +32,13 @@ described in `VERSIONING.md`.
   and joins the pictures, by a cut or a cross-fade, and the captions are painted over nothing and laid over
   them in the one encode. Every input is converted to BT.709. A file that is missing, too small or too short
   stops the run, naming the scene, with nothing written.
+- Text-led scenes in a storyboard. `style="statement"` sets a silent line large over its darkened picture (`shade`,
+  `even` or `graded`), with a `*starred*` part in the accent colour, on three lines at most, in the part of the
+  frame that YouTube Shorts, Instagram Reels and TikTok leave clear (`pageant.frame`). Silent scenes change on
+  the music's beat: a bed's own, or a file's `tempo` and `first_beat`; `beats` and `seconds` hold one for longer.
+  `mark_corner` draws the product's mark small in a corner of every scene but a card. A line that cannot be read in the
+  time it is given, or does not fit, stops the run, naming the scene. The report gives each silent line's time on
+  screen against the time it takes to read, and says nothing of a voice where there is none.
 - The storyboard's format, `pageant-storyboard/1`, in `SPEC.md`, with its schema and its case table
   (`schemas/1/storyboard.*.json`); `pageant.storyboard.check` holds a document to it. `pageant example` writes an
   example storyboard, `short.py`, beside the example lesson.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sigrix.io/schemas/pageant/1/storyboard.schema.json",
   "title": "A storyboard, format pageant-storyboard/1",
-  "description": "A vertical video as its scenes in order, each a line and what it shows, which pageant short renders. A reader ignores a member it does not know and refuses a format it does not know. Some rules no schema here states, and SPEC.md lists them: a scene shows one of footage, still, card and stock; a clip of stock footage is from a source the reader has and in one scene alone; the first scene has nothing to fade from; a silent scene has no spoken words; and the files a storyboard names have to be there and fit.",
+  "description": "A vertical video as its scenes in order, each a line and what it shows, which pageant short renders. A reader ignores a member it does not know and refuses a format it does not know. Some rules no schema here states, and SPEC.md lists them: a scene shows one of footage, still, card and stock; a clip of stock footage is from a source the reader has and in one scene alone; the first scene has nothing to fade from; a silent scene has no spoken words and is the only kind given beats or seconds; a statement is silent and is not over a card; and the files a storyboard names have to be there and fit.",
   "$comment": "A pattern that holds a whole value ends in (?![\\s\\S]), which is the end of the text in every regular expression engine; $ is not, since in some it also matches before a final line break.",
   "type": "object",
   "required": ["format", "page", "scenes"],
@@ -112,6 +112,18 @@
           "minimum": 0,
           "maximum": 6,
           "description": "How far the voice presses the music down: 1, unless it says, and 0 not at all."
+        },
+        "tempo": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 300,
+          "description": "The file's beats a minute, which silent scenes then change on. A bed has its own."
+        },
+        "first_beat": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "The time of the file's first beat, in seconds: 0, unless it says."
         }
       }
     },
@@ -120,6 +132,10 @@
       "pattern": "\\S",
       "maxLength": 500,
       "description": "The product's mark, an SVG, PNG, JPEG or WebP file, which the cards draw."
+    },
+    "mark_corner": {
+      "enum": ["top-left", "top-right"],
+      "description": "The corner of what the players leave clear that the mark is drawn in, small, over every scene but a card. Left out, only the cards draw it."
     },
     "picked": {
       "type": "boolean",
@@ -155,7 +171,27 @@
           },
           "silent": {
             "type": "boolean",
-            "description": "Whether the line is shown and not spoken: its scene then lasts as long as the line takes to read."
+            "description": "Whether the line is shown and not spoken: its scene then lasts as long as the line takes to read, to the next beat of the music."
+          },
+          "style": {
+            "enum": ["caption", "statement"],
+            "description": "How a silent line is drawn: a caption, unless it says, in a box at the foot; or a statement, large and heavy in the middle of the frame over a darkened picture, with a *starred* part in the accent colour."
+          },
+          "shade": {
+            "enum": ["even", "graded"],
+            "description": "How a statement's picture is darkened: even, unless it says, or graded, most behind the line."
+          },
+          "beats": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "description": "How many beats of the music a silent scene lasts, which cover at least what its line takes to read."
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 60,
+            "description": "How long a silent scene lasts, which is at least what its line takes to read. It runs on to a beat, where the music has a tempo."
           },
           "join": {
             "enum": ["cut", "fade"],

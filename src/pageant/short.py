@@ -6,8 +6,11 @@ page an upload is known by.
 
 - **The time is the lines'.** Every spoken line is spoken first, each on its own (``narrate.speak``), and its
   scene lasts its line with the lead before it and the breath after it that a lesson's has; a silent one
-  lasts as long as it takes to read (``timeline.reading_seconds``). A scene is a whole number of frames, and the
-  video is its scenes end to end: each picture changes at the frame its line starts at.
+  lasts as long as it takes to read (``timeline.reading_seconds``), or longer where it says. A scene is a whole
+  number of frames, and the video is its scenes end to end: each picture changes at the frame its line starts at.
+- **The text is on the beat.** Where the music has a tempo (``pulse``), a silent scene starts on one of its beats
+  and ends on another, the first by which its line has been read. So a spoken scene before a silent one runs on
+  to a beat, which is under a beat more.
 - **The pictures are ffmpeg's.** Footage is cut, scaled and cropped to the frame by ffmpeg, to the frame:
   a clip played on a filmed page trails the film's clock. A still is moved in on slowly, and a card, painted
   once by Chromium, is held. Each is converted to BT.709 on its way in (``to_bt709``).
@@ -15,7 +18,9 @@ page an upload is known by.
   its clip, fetched and kept, is cut as any other; ``footage.json`` and ``credits.json`` beside the video say what
   was found and whose it is. ``survey`` does the searching alone, for a person to choose from.
 - **The captions are the film's.** They are painted by ``film.py`` over nothing, a frame for each of the
-  video's, and ffmpeg lays them over the pictures in the one encode.
+  video's, and ffmpeg lays them over the pictures in the one encode. So are a line in large (a ``statement``),
+  the layer that darkens the picture behind it, and the mark in its corner: before each frame the film says
+  what is up, and how far (``drawn``). A line in large that does not fit stops the run; nothing is shrunk.
 - **A cross-fade** begins where its line starts, the scene before running on under it, so a video with one
   is as long as its lines too, and the scene before has to have the half second more.
 
@@ -43,11 +48,16 @@ from playwright.async_api import async_playwright
 from pageant import bundle, footage, loudness, mixdown, music, narrate, publish, report, studio, timeline, typeface
 from pageant.camera import PHONE
 from pageant.film import FLAGS, FPS, Film, concat
+from pageant.frame import CLEAR
 from pageant.storyboard import Card, Footage, Refused, Scene, Still, Stock, Storyboard, check, document, named
 
 WIDTH, HEIGHT = PHONE.frame
 #: How long a cross-fade takes, in frames: half a second.
 FADE = FPS // 2
+#: How long a line in large takes to come up, in frames. It is fully up for as long as it takes to read after.
+RISE = 8
+#: How far off its beat a file's music may be by the video's end, in seconds, where it is started again.
+OFF_BEAT = 0.05
 #: How much larger a still is at its scene's end than at its start.
 MOVE_IN = 1.08
 #: The least a spoken scene lasts, in seconds: the lead and the breath round a line of no length.
@@ -244,10 +254,67 @@ def look(board: Storyboard) -> dict[int, Media]:
             found.append(f"{name}: there is no file at {picture}.")
     # A silent scene's length is known now, and a spoken one's is its lead and its breath at the least. A scene
     # already at fault is not measured too.
+    beats = pulse(board)
+    found += paced(board.scenes, beats)
     if found:
         raise Refused(found)
-    lengths(plan(board.scenes, {}), media)
+    lengths(plan(board.scenes, {}, beats), media)
     return media
+
+
+def pulse(board: Storyboard) -> music.Pulse | None:
+    """Where the beats of the storyboard's music are, or ``None`` where it has none or its file states no tempo."""
+
+    score = board.music
+    if score.file is not None:
+        return music.Pulse(60 / score.tempo, score.first_beat or 0.0) if score.tempo else None
+    beds = {"none": None, "seeded": music.tuning(board.page.folder).pulse}
+    return beds.get(score.bed, music.BED.pulse)
+
+
+def reads(scene: Scene) -> float:
+    """The least a silent scene lasts, in seconds: its line read, and come up first where it is in large."""
+
+    return timeline.reading_seconds(scene.line) + (RISE / FPS if scene.style == "statement" else 0.0)
+
+
+def paced(scenes: Sequence[Scene], beats: music.Pulse | None) -> list[str]:
+    """Why each silent scene given less time than its line takes to read cannot be rendered."""
+
+    found = []
+    for index, scene in enumerate(scenes):
+        if not scene.silent:
+            continue
+        least, name = reads(scene), named(index, scene.text)
+        needs = f"{math.ceil(least / beats.beat - 1e-6)} beats" if beats else ""
+        if scene.beats is not None and beats and scene.beats * beats.beat < least - 1e-6:
+            given = "1 beat" if scene.beats == 1 else f"{scene.beats} beats"
+            found.append(f"{name}: it is given {given}, and its line takes {least:.2f} s to read: it needs {needs}.")
+        elif scene.seconds is not None and scene.seconds < least - 1e-6:
+            found.append(
+                f"{name}: it is given {scene.seconds:g} s, and its line takes {least:.2f} s to read"
+                + (f": it needs {needs}." if needs else ".")
+            )
+    return found
+
+
+def _looped(board: Storyboard, seconds: float, beats: music.Pulse | None) -> None:
+    """Refuse a file with a tempo that ends before the video does and, started again, is off its beat."""
+
+    if board.music.file is None or beats is None or not any(scene.silent for scene in board.scenes):
+        return
+    file = Path(board.music.file)
+    lasts = float(_ffprobe(file, "-show_entries", "format=duration").get("format", {}).get("duration", 0))
+    if lasts <= 0 or lasts >= seconds:
+        return
+    off = abs(lasts - round(lasts / beats.beat) * beats.beat) * (math.ceil(seconds / lasts) - 1)
+    if off > OFF_BEAT:
+        raise Refused(
+            [
+                f"The storyboard's music: {file} lasts {lasts:.2f} s and the video {seconds:.2f} s, and {file.name} "
+                "started again is off its beat. Name a longer one, or cut it to a whole number of its beats."
+            ]
+        )
 
 
 def key(index: int) -> str:
@@ -256,22 +323,41 @@ def key(index: int) -> str:
     return f"scene {index + 1}"
 
 
-def plan(scenes: Sequence[Scene], clips: Mapping[str, narrate.Clip]) -> list[Timed]:
-    """Each scene's place in the video. A spoken line with no clip yet is given the least it can last."""
+def _on_beat(start: int, seconds: float, beats: music.Pulse) -> int:
+    """The frame of the first beat ``seconds`` or more after the frame ``start``, which is taken to be on a beat
+    where it is the frame nearest to one."""
+
+    at = start / FPS
+    nearest = beats.first + round((at - beats.first) / beats.beat) * beats.beat
+    if abs(nearest - at) * FPS < 0.51:
+        at = nearest
+    count = math.ceil((at + seconds - beats.first) / beats.beat - 1e-6)
+    return math.floor((beats.first + count * beats.beat) * FPS + 0.5)
+
+
+def plan(scenes: Sequence[Scene], clips: Mapping[str, narrate.Clip], beats: music.Pulse | None = None) -> list[Timed]:
+    """Each scene's place in the video: a silent scene from a beat to a beat, where the music has any. A spoken
+    line with no clip yet is given the least it can last."""
 
     timed: list[Timed] = []
     start = 0
     for index, scene in enumerate(scenes):
         clip = clips.get(key(index))
         if scene.silent:
-            seconds = timeline.reading_seconds(scene.text)
+            given = scene.beats * beats.beat if scene.beats and beats else scene.seconds or 0.0
+            seconds = max(reads(scene), given)
         else:
             seconds = SPOKEN_LEAST + (clip.seconds if clip else 0.0)
         # Up to a whole frame, so a line is never cut; a length that is one already stays it.
         frames = math.ceil(seconds * FPS - 1e-6)
-        fades = index + 1 < len(scenes) and scenes[index + 1].join == "fade"
-        timed.append(Timed(scene, start, frames, FADE if fades else 0, clip))
-        start += frames
+        after = scenes[index + 1] if index + 1 < len(scenes) else None
+        end = start + frames
+        if beats and (scene.silent or (after is not None and after.silent)):
+            end = _on_beat(start, seconds, beats)
+            # How far a line not spoken yet runs on is not known, only that the next scene starts on a beat.
+            frames = frames if not scene.silent and clip is None else end - start
+        timed.append(Timed(scene, start, frames, FADE if after is not None and after.join == "fade" else 0, clip))
+        start = end
     return timed
 
 
@@ -301,7 +387,7 @@ def lengths(timed: Sequence[Timed], media: Mapping[int, Media]) -> None:
 def _timed(board: Storyboard, clips: Mapping[str, narrate.Clip]) -> list[Timed]:
     """Each scene's place in the video, as the render has it, so a clip is asked to last as long as it is shown."""
 
-    return plan(board.scenes, clips)
+    return plan(board.scenes, clips, pulse(board))
 
 
 def _wanted(timed: Sequence[Timed]) -> list[footage.Wanted]:
@@ -361,6 +447,8 @@ def survey(board: Storyboard, out: Path) -> dict[str, Any]:
     stock = [scene for scene in board.scenes if isinstance(scene.show, Stock)]
     if not stock:
         raise Refused(["No scene of it shows stock footage."])
+    if hurried := paced(board.scenes, pulse(board)):
+        raise Refused(hurried)
     sources = footage.configured()
     try:
         footage.askable(_wanted(_timed(board, {})), sources, searching=True)
@@ -576,7 +664,8 @@ async def paint(
                 # A page of its own, which no card was drawn on.
                 await page.goto(PAGE)
                 await page.wait_for_function("() => window.__demo && window.__demo.ready()")
-                await _captions(film, timed)
+                await _stage(page, board)
+                await _lines(film, timed, board.mark_corner is not None)
             finally:
                 await film.stop()
         finally:
@@ -606,12 +695,63 @@ async def _plate(film: Film, page: Any, board: Storyboard, index: int, work: Pat
     return out
 
 
-async def _captions(film: Film, timed: Sequence[Timed]) -> None:
-    """Film the captions: each line's drawn in the hook of the frame its scene starts at, so it is in that
-    frame and in none before. The first is up as the video starts, and is on its cover."""
+async def _stage(page: Any, board: Storyboard) -> None:
+    """Set what the lines in large and the mark are drawn in, and refuse, naming each, every line that does not fit."""
+
+    box = [side / PHONE.scale for side in (CLEAR.left, CLEAR.top, CLEAR.width, CLEAR.height)]
+    corner = board.mark_corner
+    mark = _address(board.mark) if corner and board.mark is not None else ""
+    if not await page.evaluate("(given) => window.__demo.stage(...given)", [box, mark, (corner or "").split("-")[-1]]):
+        raise Refused([f"The storyboard's mark: {board.mark} is not a picture the page can draw."])
+    found = []
+    for index, scene in enumerate(board.scenes):
+        if scene.style == "statement" and not await page.evaluate("(text) => window.__demo.fits(text)", scene.text):
+            found.append(
+                f"{named(index, scene.text)}: its line does not fit on three lines in large; give it fewer words."
+            )
+    if found:
+        raise Refused(found)
+
+
+def drawn(timed: Sequence[Timed], index: int, at: int, marked: bool) -> dict[str, Any]:
+    """What is up in the frame ``at`` frames into the scene at ``index``, as ``overlay.js``'s ``frame`` draws it.
+
+    A line in large comes up over ``RISE`` frames, but for the video's first, which is up at once and on its
+    cover. The dark layer and the mark change with the picture at a cut, and come and go as the line does at a fade.
+    """
+
+    def over(part: Timed) -> dict[str, float]:
+        shade = (part.scene.shade or "even") if part.scene.style == "statement" else ""
+        return {
+            "even": float(shade == "even"),
+            "graded": float(shade == "graded"),
+            "mark": float(marked and not isinstance(part.scene.show, Card)),
+        }
+
+    scene, held = timed[index].scene, over(timed[index])
+    risen = min((at + 1) / RISE, 1.0)
+    if scene.join == "fade" and index:
+        before = over(timed[index - 1])
+        held = {name: round(before[name] + (held[name] - before[name]) * risen, 4) for name in held}
+    large = scene.style == "statement"
+    return {
+        "caption": None if large else scene.text,
+        "statement": scene.text if large else None,
+        "up": round(1 - (1 - risen) ** 3, 4) if large and index else 1.0,
+        **held,
+    }
+
+
+async def _lines(film: Film, timed: Sequence[Timed], marked: bool) -> None:
+    """Film the lines: what is up in a frame (``drawn``) is drawn in the hook of that frame, so it is in it
+    and in none before. The first line is up as the video starts, and is on its cover."""
 
     first = 0
-    changes = {part.start: part.scene.text for part in timed}
+    changes: dict[int, dict[str, Any]] = {}
+    for index, part in enumerate(timed):
+        # Nothing moves in a scene once its line is up.
+        for at in range(min(RISE, part.frames)):
+            changes[part.start + at] = drawn(timed, index, at, marked)
     total = sum(part.frames for part in timed)
 
     async def before(number: int) -> None:
@@ -625,10 +765,10 @@ async def _captions(film: Film, timed: Sequence[Timed]) -> None:
         if at not in changes:
             return
         answer = await film.cdp.send(
-            "Runtime.evaluate", {"expression": f"window.__demo.show({json.dumps({'caption': changes[at]})})"}
+            "Runtime.evaluate", {"expression": f"window.__demo.frame({json.dumps(changes[at])})"}
         )
         if answer.get("exceptionDetails"):
-            raise RuntimeError(f"The caption at {at / FPS:g} s was not drawn: {answer['exceptionDetails']}")
+            raise RuntimeError(f"The line at {at / FPS:g} s was not drawn: {answer['exceptionDetails']}")
 
     film.before = before
     await film.until(film.hooked + 1)
@@ -703,8 +843,10 @@ async def render(
         _askable(board, sources)
         media = look(board)
         clips = _speak(board)
+        beats = pulse(board)
         timed = _timed(board, clips)
         lengths(timed, media)
+        _looped(board, sum(part.frames for part in timed) / FPS, beats)
         if any(isinstance(scene.show, Stock) for scene in board.scenes):
             board, chosen = _stocked(board, timed, sources)
             media, timed = look(board), _timed(board, clips)
@@ -771,7 +913,7 @@ async def _render(
     for part in timed:
         at = part.start / FPS
         words = studio.said(part.scene.text, part.clip, at + studio.VOICE_LEAD) if part.clip is not None else ()
-        cues += timeline.phrases(timeline.Cue(at, at + part.seconds, part.scene.text, words))
+        cues += timeline.phrases(timeline.Cue(at, at + part.seconds, part.scene.line, words))
     (folder / bundle.CAPTIONS).write_text(timeline.webvtt(cues), encoding="utf-8")
     quality = report.build(
         seconds=seconds,
@@ -781,8 +923,9 @@ async def _render(
             report.Line(
                 part.start / FPS,
                 part.start / FPS + part.seconds,
-                part.scene.text,
+                part.scene.line,
                 SPOKEN_LEAST + part.clip.seconds if part.clip is not None else 0.0,
+                timeline.reading_seconds(part.scene.line) if part.clip is None else 0.0,
             )
             for part in timed
         ],
@@ -796,6 +939,8 @@ async def _render(
         encoding=report.measure_picture(mp4),
         cues=cues,
     )
+    beats = pulse(board)
+    quality["beat"] = {"seconds": beats.beat, "first": beats.first} if beats else None
     quality["scenes"] = [
         {
             "frame": part.start,
@@ -803,7 +948,10 @@ async def _render(
             "shows": type(part.scene.show).__name__.lower(),
             "join": part.scene.join,
             "line": round(part.clip.seconds, 4) if part.clip is not None else None,
-            "text": part.scene.text,
+            "style": part.scene.style,
+            "beats": part.scene.beats,
+            "seconds": part.scene.seconds,
+            "text": part.scene.line,
         }
         for part in timed
     ]
@@ -845,13 +993,16 @@ def _cover(picture: Path, frame: Path, out: Path) -> None:
 __all__ = [
     "Media",
     "Timed",
+    "drawn",
     "encode",
     "graph",
     "lengths",
     "look",
+    "paced",
     "paint",
     "plan",
     "probe",
+    "pulse",
     "render",
     "survey",
     "to_bt709",

@@ -199,6 +199,23 @@ def test_a_line_nothing_spoke_is_not_held_against_its_voice() -> None:
     assert built["findings"] == []
 
 
+def test_a_storyboard_with_no_voice_has_each_lines_time_to_read_and_nothing_of_a_voice() -> None:
+    lines = [report.Line(0, 3, "Read this.", reads=2.4), report.Line(3, 6, "And this.", reads=2.4)]
+    told = {"seconds": 6, "fps": 60, "size": (1080, 1920), "voiced": [], "runs": [1] * 360, "chapters": ()}
+
+    made = report.build(lines=lines, **told)
+
+    assert made["read"][1] == {"at": 3, "text": "And this.", "shown": 3, "reads": 2.4}
+    assert "voice" not in made and "end" not in made and made["findings"] == []
+    page = report.markdown(made, "A short")
+    assert "| Read at 0:03.0 | 3 s up, 2.40 s to read: And this. |" in page
+    assert "voice" not in page.lower() and "last line" not in page
+    spoken = report.build(lines=lines, **{**told, "seconds": 9, "voiced": [(0, 1), (8, 9)], "runs": [1] * 540})
+    assert spoken["findings"] == [], "seven seconds with no voice, and lines to read in them"
+    still = report.build(lines=lines, **{**told, "seconds": 10, "runs": [600]})
+    assert "does not change for 10.0 s" in still["findings"][0], "a picture is looked at with no voice to go by"
+
+
 def test_the_report_is_written_as_json_and_as_a_table_with_what_to_look_at(tmp_path: Path) -> None:
     clean = Recording().built()
     report.write(tmp_path, clean, "Notebook basics: lesson 1")

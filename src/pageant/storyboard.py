@@ -114,8 +114,24 @@ class Scene:
     speed: float | None = None
     #: The line is shown and not spoken, for as long as it takes to read.
     silent: bool = False
+    #: How a silent line is drawn: ``caption``, small in its box at the foot, or ``statement``, large and heavy in
+    #: the middle of what the players leave clear (``frame.py``), over a darkened picture, with a ``*starred*`` part
+    #: in the accent colour.
+    style: Literal["caption", "statement"] = "caption"
+    #: How a statement's picture is darkened: ``even``ly, unless it says, or ``graded``, most behind the line.
+    shade: Literal["even", "graded"] | None = None
+    #: How long a silent scene lasts where that is more than its line takes to read: in beats of the music, or in
+    #: seconds, which run on to a beat where the music has a tempo.
+    beats: int | None = None
+    seconds: float | None = None
     #: How the scene before gives way to this one.
     join: Literal["cut", "fade"] = "cut"
+
+    @property
+    def line(self) -> str:
+        """The line as it is read: a statement's without the stars that mark its accent."""
+
+        return self.text.replace("*", "") if self.style == "statement" else self.text
 
 
 @dataclass(frozen=True)
@@ -128,6 +144,10 @@ class Music:
     #: ``music_level`` and ``duck``.
     level: float = 0.14
     duck: float = 1.0
+    #: A file's beats a minute, and the time of one of its beats, its first, in seconds (0, unless it says). A bed
+    #: has its own. Nothing listens to a file to find them.
+    tempo: float | None = None
+    first_beat: float | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +162,8 @@ class Storyboard:
     music: Music = field(default_factory=Music)
     #: The product's mark, which the cards draw.
     mark: str | Path | None = None
+    #: The corner of what the players leave clear that the mark is drawn in, small, over every scene but a card.
+    mark_corner: Literal["top-left", "top-right"] | None = None
     #: Whether every clip of stock footage has to be one a person named (``Stock.pick``): a scene with none
     #: named then stops the render.
     picked: bool = False
@@ -179,6 +201,7 @@ def document(board: Storyboard) -> dict[str, Any]:
         "language": board.language,
         "music": _said(board.music),
         **({"mark": str(board.mark)} if board.mark is not None else {}),
+        **({"mark_corner": board.mark_corner} if board.mark_corner is not None else {}),
         **({"picked": True} if board.picked else {}),
         "scenes": [
             {**_said(replace(scene, show=None)), type(scene.show).__name__.lower(): _said(scene.show)}  # type: ignore[arg-type]
@@ -213,6 +236,14 @@ def rules(data: Mapping[str, Any]) -> list[schema.Problem]:
         broken("/music", "names a bed and a file, and one of them plays.")
     if music.get("bed", BEDS[0]) not in BEDS:
         broken("/music/bed", f"is not a bed Pageant has: {', '.join(BEDS)}.")
+    for member in ("tempo", "first_beat"):
+        if member in music and "file" not in music:
+            broken(f"/music/{member}", "is a file's, and the music names none; a bed has its own.")
+    if "file" in music and "first_beat" in music and "tempo" not in music:
+        broken("/music/first_beat", "is of no use without the file's tempo.")
+    beating = "tempo" in music if "file" in music else music.get("bed") != "none"
+    if "mark_corner" in data and "mark" not in data:
+        broken("/mark_corner", "is a corner for the storyboard's mark, and it names none.")
     picks: set[str] = set()
     for index, scene in enumerate(data["scenes"]):
         at = f"/scenes/{index}"
@@ -225,6 +256,27 @@ def rules(data: Mapping[str, Any]) -> list[schema.Problem]:
             for member in ("spoken", "speed"):
                 if member in scene:
                     broken(f"{at}/{member}", "is the voice's, and a silent scene's line is not spoken.")
+        else:
+            for member in ("beats", "seconds"):
+                if member in scene:
+                    broken(f"{at}/{member}", "is a silent scene's; a spoken one lasts as long as its line.")
+        if "beats" in scene and "seconds" in scene:
+            broken(f"{at}/seconds", "is its length twice: a scene is given beats or seconds.")
+        elif "beats" in scene and scene.get("silent") and not beating:
+            broken(f"{at}/beats", "has no beat to count: the storyboard's music has no tempo.")
+        if scene.get("style") == "statement":
+            if not scene.get("silent"):
+                broken(f"{at}/style", "is a statement, which is shown and not spoken: the scene is to be silent.")
+            if "card" in scene:
+                broken(
+                    f"{at}/style", "is a statement, which is drawn over footage or a still; a card has its own words."
+                )
+            if scene["text"].count("*") % 2:
+                broken(f"{at}/text", "has a star with no other to close it; a *starred* part is in the accent colour.")
+            elif not scene["text"].replace("*", "").strip():
+                broken(f"{at}/text", "is nothing but stars.")
+        elif "shade" in scene:
+            broken(f"{at}/shade", "darkens the picture behind a statement, and the scene's line is a caption.")
         pick = scene.get("stock", {}).get("pick", "")
         if not pick:
             continue
@@ -279,7 +331,9 @@ def read(data: Any) -> Storyboard:
         ),
         scenes=tuple(_scene(scene) for scene in data["scenes"]),
         music=Music(**_known(Music, data.get("music", {}))),
-        **{name: data[name] for name in ("voice", "speed", "language", "mark", "picked") if name in data},
+        **{
+            name: data[name] for name in ("voice", "speed", "language", "mark", "mark_corner", "picked") if name in data
+        },
     )
 
 

@@ -150,6 +150,40 @@
       }
     },
   };
+  // What only a storyboard draws (short.py), built when it first asks: a layer that darkens the picture, evenly
+  // or most behind the line; the line, large, in the middle of the box that the players leave clear; and the
+  // product's mark in a corner of that box.
+  const ACCENT = "#f7c55f", DARK = "rgba(0,0,0,0.62)", LIGHTER = "rgba(0,0,0,0.3)", LINES = 3, LEADING = 35;
+  const large = {};
+  function stage(box) {
+    ensure();
+    const [left, top, width, height] = box, middle = top + height / 2, reach = (LINES * LEADING) / 2;
+    const layer = (background) => make("div", { position: "fixed", inset: "0", opacity: "0", background });
+    large.even = layer(DARK);
+    large.graded = layer("linear-gradient(to bottom, " + LIGHTER + " 0, " + DARK + " " + (middle - reach - 20) + "px, " +
+      DARK + " " + (middle + reach + 20) + "px, " + LIGHTER + " 100%)");
+    large.mark = make("img", { position: "fixed", top: top + "px", maxWidth: "72px", height: "36px", opacity: "0",
+      filter: "drop-shadow(0 1px 5px rgba(0,0,0,.45))" });
+    large.mark.alt = "";
+    large.room = make("div", { position: "fixed", left: left + "px", top: top + "px", width: width + "px",
+      height: height + "px", display: "flex", alignItems: "center", opacity: "0" });
+    large.line = make("div", { width: "100%", color: "#fff", textAlign: "center", textWrap: "balance",
+      font: "800 32px/" + LEADING + "px " + FONT, letterSpacing: "-0.03em",
+      textShadow: "0 1px 3px rgba(0,0,0,.45), 0 0 14px rgba(0,0,0,.45)" });
+    large.room.append(large.line);
+    large.said = "";
+    ui.screen.prepend(large.even, large.graded, large.mark, large.room);
+  }
+  // A line in large, its *starred* parts in the accent colour.
+  function state(text) {
+    if (large.said === text) return;
+    large.said = text;
+    large.line.replaceChildren(...text.split("*").map((part, index) => {
+      const piece = make("span", index % 2 ? { color: ACCENT } : {});
+      piece.textContent = part;
+      return piece;
+    }));
+  }
   // Set while a change is drawn at once, so a card's new points come up with no fade either.
   let still = false;
   // A change drawn at once: what fades in or out is styled once with no transition, then given it back.
@@ -310,6 +344,33 @@
       const pictures = [ui.logo, ui.figure].filter((el) => el.style.display !== "none");
       return Promise.all(pictures.map((el) => el.decode())).then(() => ({ drawn: true, fits }),
         () => ({ drawn: false, fits }));
+    },
+    // What a storyboard's large lines and its mark are drawn in: a box of the screen, in CSS pixels, the mark's
+    // address, or "", and the side of the box it is on. Whether the mark drew.
+    stage(box, mark, side) {
+      stage(box);
+      if (!mark) return Promise.resolve(true);
+      css(large.mark, side === "right" ? { right: innerWidth - box[0] - box[2] + "px" } : { left: box[0] + "px" });
+      large.mark.src = mark;
+      return large.mark.decode().then(() => true, () => false);
+    },
+    // Whether a line in large fits: on three lines at most, with no word wider than the box.
+    fits(text) {
+      state(text);
+      return large.line.offsetHeight <= LINES * LEADING && large.line.scrollWidth <= large.line.clientWidth;
+    },
+    // A frame of a storyboard, drawn at once, as the film's clock has it: its caption, or its line in large with
+    // how far up it has come, and how much there is of each dark layer and of the mark, all from 0 to 1.
+    frame({ caption, statement, up, even, graded, mark }) {
+      if ((shown.caption || null) !== caption) {
+        shown.caption = caption;
+        instantly(() => draw.caption());
+      }
+      if (statement) state(statement);
+      css(large.room, { opacity: String(statement ? up : 0), transform: "translateY(" + 14 * (1 - up) + "px)" });
+      large.even.style.opacity = String(even);
+      large.graded.style.opacity = String(graded);
+      large.mark.style.opacity = String(mark);
     },
     // The pointer drawn at (x, y) with no mouse event the page sees: a step on its way somewhere.
     point(x, y) {
