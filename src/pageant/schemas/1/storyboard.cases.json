@@ -54,6 +54,7 @@
           "duck": 1
         },
         "mark": "site/mark.svg",
+        "picked": true,
         "scenes": [
           {
             "text": "Notes pile up.",
@@ -95,6 +96,20 @@
               "checks": true,
               "picture": "wave.svg",
               "mark": true
+            }
+          },
+          {
+            "text": "Wherever you write.",
+            "silent": true,
+            "join": "cut",
+            "stock": {
+              "words": "typing on a laptop",
+              "pick": "pexels:123",
+              "start": 1.5,
+              "focus": [
+                0.5,
+                0.6
+              ]
             }
           }
         ]
@@ -580,6 +595,27 @@
           "title": "Notebook"
         }
       }
+    },
+    {
+      "name": "stock footage that is its words",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock",
+        "value": {
+          "words": "typing on a laptop"
+        }
+      }
+    },
+    {
+      "name": "words as long as a search may be",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/words",
+        "value": "a"
+      },
+      "times": 100
     }
   ],
   "invalid": [
@@ -2707,6 +2743,246 @@
         "at": "/scenes/1/seconds",
         "keyword": "maximum"
       }
+    },
+    {
+      "name": "picked written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/picked",
+        "value": "yes"
+      },
+      "reason": {
+        "at": "/picked",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage that is its words alone",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock",
+        "value": "typing on a laptop"
+      },
+      "reason": {
+        "at": "/scenes/3/stock",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage with no words",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "remove",
+        "path": "/scenes/3/stock/words"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/words",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "stock footage's words that are not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/words",
+        "value": 3
+      },
+      "reason": {
+        "at": "/scenes/3/stock/words",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage's words that are blank",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/words",
+        "value": "  "
+      },
+      "reason": {
+        "at": "/scenes/3/stock/words",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "stock footage's words one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/words",
+        "value": "a"
+      },
+      "times": 101,
+      "reason": {
+        "at": "/scenes/3/stock/words",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "a pick that is not text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/pick",
+        "value": 123
+      },
+      "reason": {
+        "at": "/scenes/3/stock/pick",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a pick with no source",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/pick",
+        "value": "123"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/pick",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a pick that is an address",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/pick",
+        "value": "https://www.pexels.com/video/123/"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/pick",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "a pick one character too long",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/pick",
+        "value": "pexels:1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/pick",
+        "keyword": "maxLength"
+      }
+    },
+    {
+      "name": "stock footage's start written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/start",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/start",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage's start too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/start",
+        "value": -1
+      },
+      "reason": {
+        "at": "/scenes/3/stock/start",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "stock footage's focus written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus",
+        "value": "centre"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage's focus of one number",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus",
+        "value": [
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus",
+        "keyword": "minItems"
+      }
+    },
+    {
+      "name": "stock footage's focus of three numbers",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus",
+        "value": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus",
+        "keyword": "maxItems"
+      }
+    },
+    {
+      "name": "stock footage's focus with a share written as text",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus/0",
+        "value": "1"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus/0",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "stock footage's focus with a share too low",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus/0",
+        "value": -0.1
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus/0",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "stock footage's focus with a share too high",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/focus/0",
+        "value": 1.1
+      },
+      "reason": {
+        "at": "/scenes/3/stock/focus/0",
+        "keyword": "maximum"
+      }
     }
   ],
   "beyond": [
@@ -2967,6 +3243,36 @@
       },
       "reason": {
         "at": "/scenes/2/shade"
+      }
+    },
+    {
+      "name": "a pick from a source Pageant has not",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/3/stock/pick",
+        "value": "coverr:123"
+      },
+      "reason": {
+        "at": "/scenes/3/stock/pick"
+      }
+    },
+    {
+      "name": "one clip picked for two scenes",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/4",
+        "value": {
+          "text": "Anywhere.",
+          "stock": {
+            "words": "a desk",
+            "pick": "pexels:123"
+          }
+        }
+      },
+      "reason": {
+        "at": "/scenes/4/stock/pick"
       }
     }
   ]

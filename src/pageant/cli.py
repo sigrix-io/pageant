@@ -4,6 +4,7 @@
     pageant rehearse notebook/lesson.py      # its steps run through quickly, nothing spoken or filmed
     pageant record notebook/lesson.py        # the lesson the file names as LESSON, into notebook/out/
     pageant short notebook/short.py          # the vertical video the file names as STORYBOARD, into notebook/out/
+    pageant short footage notebook/short.py  # the clips its scenes of stock footage may show, to choose from
     pageant pack notebook/pages.py           # the path the file names as PATH, as notebook/out/lessons.zip
     pageant youtube-text notebook/pages.py   # each lesson's youtube.txt, from PATH and PRODUCT (and SHORTS)
     pageant auth youtube                     # sign in to YouTube once, and print the settings to keep
@@ -34,6 +35,7 @@ from typing import TYPE_CHECKING, TypeVar
 from pageant import __version__, bundle, youtube
 
 if TYPE_CHECKING:
+    from pageant.storyboard import Storyboard
     from pageant.studio import Lesson
 
 #: The lesson the package ships: a lesson file, its pages, and the static site it films.
@@ -44,6 +46,9 @@ PACK = "lessons.zip"
 #: gives the same command, which ``tests/test_cli.py`` holds so. Once a release is on PyPI it is
 #: ``pip install "pageant[record]"``.
 RECORD_EXTRA = 'pip install "pageant[record] @ git+https://github.com/sigrix-io/pageant"'
+
+#: The command that searches for a storyboard's stock footage, as it is typed.
+SHORT_FOOTAGE = "short footage"
 
 T = TypeVar("T")
 
@@ -142,23 +147,44 @@ def _rehearse(args: argparse.Namespace) -> int:
     return 0
 
 
+def _storyboard(file: Path) -> Storyboard:
+    """The storyboard ``file`` is, or names as ``STORYBOARD``, with its files found from its own folder."""
+
+    from pageant import storyboard
+
+    if file.suffix.lower() != ".json":
+        return _named(load(file), file, "STORYBOARD", storyboard.Storyboard).within(file.resolve().parent)
+    if not file.is_file():
+        raise Refused(f"There is no file at {file}.")
+    return storyboard.read_file(file)
+
+
 def _short(args: argparse.Namespace) -> int:
     _takes("Rendering a storyboard", ffmpeg=True)
     from pageant import short, storyboard
 
     file: Path = args.storyboard
     try:
-        if file.suffix.lower() == ".json":
-            if not file.is_file():
-                raise Refused(f"There is no file at {file}.")
-            board = storyboard.read_file(file)
-        else:
-            board = _named(load(file), file, "STORYBOARD", storyboard.Storyboard).within(file.resolve().parent)
+        board = _storyboard(file)
         made = asyncio.run(short.render(board, _out(args, file), chromium=args.chromium, keep_work=args.keep_work))
     except storyboard.Refused as refused:
         raise Refused(str(refused)) from None
     sys.stdout.write(json.dumps(made, indent=2, ensure_ascii=False) + "\n")
     return 0
+
+
+def _short_footage(args: argparse.Namespace) -> int:
+    # Nothing is encoded, so ffmpeg is not asked for. A scene's length is the render's, so its extra is.
+    _takes("Searching for a storyboard's footage", ffmpeg=False)
+    from pageant import short, storyboard
+
+    file: Path = args.storyboard
+    try:
+        found = short.survey(_storyboard(file), _out(args, file))
+    except storyboard.Refused as refused:
+        raise Refused(str(refused)) from None
+    sys.stdout.write(json.dumps(found, indent=2, ensure_ascii=False) + "\n")
+    return 1 if found["problems"] else 0
 
 
 def _pack(args: argparse.Namespace) -> int:
@@ -339,6 +365,20 @@ def _parser() -> argparse.ArgumentParser:
     short.add_argument("--keep-work", action="store_true", help="keep the captions' frames, the cards and the audio")
     short.set_defaults(run=_short)
 
+    clips = commands.add_parser(
+        SHORT_FOOTAGE,
+        help="search for a storyboard's stock footage, and write a contact sheet to choose each clip from",
+    )
+    clips.add_argument(
+        "storyboard", type=Path, help="a Python file naming STORYBOARD, or a pageant-storyboard/1 document (.json)"
+    )
+    clips.add_argument(
+        "--out",
+        type=Path,
+        help="where the video's folder is, which footage/ is written in (default: out/ beside the file)",
+    )
+    clips.set_defaults(run=_short_footage)
+
     pack = commands.add_parser("pack", help="zip the recorded lessons of the path a pages file names as PATH")
     pack.add_argument("pages", type=Path, help="the pages file")
     pack.add_argument("--out", type=Path, help=out)
@@ -393,7 +433,11 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    # argparse has no command that takes both a file and a command of its own, so this one is a name of two words.
+    if given[:2] == SHORT_FOOTAGE.split():
+        given[:2] = [SHORT_FOOTAGE]
+    args = _parser().parse_args(given)
     run: Callable[[argparse.Namespace], int] = args.run
     try:
         return run(args)

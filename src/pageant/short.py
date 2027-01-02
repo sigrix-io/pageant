@@ -14,6 +14,9 @@ page an upload is known by.
 - **The pictures are ffmpeg's.** Footage is cut, scaled and cropped to the frame by ffmpeg, to the frame:
   a clip played on a filmed page trails the film's clock. A still is moved in on slowly, and a card, painted
   once by Chromium, is held. Each is converted to BT.709 on its way in (``to_bt709``).
+- **Stock footage becomes footage.** A scene of it is searched for (``footage.py``) once its length is known, and
+  its clip, fetched and kept, is cut as any other; ``footage.json`` and ``credits.json`` beside the video say what
+  was found and whose it is. ``survey`` does the searching alone, for a person to choose from.
 - **The captions are the film's.** They are painted by ``film.py`` over nothing, a frame for each of the
   video's, and ffmpeg lays them over the pictures in the one encode. So are a line in large (a ``statement``),
   the layer that darkens the picture behind it, and the mark in its corner: before each frame the film says
@@ -36,17 +39,17 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from playwright.async_api import async_playwright
 
-from pageant import bundle, loudness, mixdown, music, narrate, report, studio, timeline, typeface
+from pageant import bundle, footage, loudness, mixdown, music, narrate, publish, report, studio, timeline, typeface
 from pageant.camera import PHONE
 from pageant.film import FLAGS, FPS, Film, concat
 from pageant.frame import CLEAR
-from pageant.storyboard import Card, Footage, Refused, Scene, Still, Storyboard, check, document, named
+from pageant.storyboard import Card, Footage, Refused, Scene, Still, Stock, Storyboard, check, document, named
 
 WIDTH, HEIGHT = PHONE.frame
 #: How long a cross-fade takes, in frames: half a second.
@@ -61,6 +64,10 @@ MOVE_IN = 1.08
 SPOKEN_LEAST = studio.VOICE_LEAD + studio.VOICE_GAP
 #: A clip's last frame is held this long at most, in seconds, where its file's length is rounded up past it.
 SLACK = 0.1
+#: What a clip of stock footage has to be to be shown.
+RULE = footage.Rule(footage.Frame(WIDTH, HEIGHT))
+#: The folder ``survey`` writes into, in the video's own.
+SURVEY = "footage"
 #: The containers of the pictures a still may be, as ffprobe names them.
 PICTURES = frozenset({"png_pipe", "jpeg_pipe", "webp_pipe", "image2"})
 #: What ffmpeg's scale filter calls each YUV matrix a file may be tagged with. BT.601's has two names in a file
@@ -211,6 +218,8 @@ def look(board: Storyboard) -> dict[int, Media]:
         name, show = named(index, scene.text), scene.show
         if isinstance(show, Card):
             pictures.append((name, show.picture))
+            continue
+        if isinstance(show, Stock):
             continue
         file = Path(show.file)
         if not file.is_file():
@@ -370,6 +379,95 @@ def lengths(timed: Sequence[Timed], media: Mapping[int, Media]) -> None:
             )
     if found:
         raise Refused(found)
+
+
+# ── Stock footage ────────────────────────────────────────────────────────────
+
+
+def _timed(board: Storyboard, clips: Mapping[str, narrate.Clip]) -> list[Timed]:
+    """Each scene's place in the video, as the render has it, so a clip is asked to last as long as it is shown."""
+
+    return plan(board.scenes, clips, pulse(board))
+
+
+def _wanted(timed: Sequence[Timed]) -> list[footage.Wanted]:
+    """What each scene of stock footage asks for, its clip as long as the scene and any fade after it."""
+
+    return [
+        footage.Wanted(show.words, show.start + part.shown / FPS, show.pick, index + 1)
+        for index, part in enumerate(timed)
+        if isinstance(show := part.scene.show, Stock)
+    ]
+
+
+def _askable(board: Storyboard, sources: Sequence[footage.Source]) -> None:
+    """Refuse what is known of the stock footage before a line is spoken: a clip not named, and no source to ask."""
+
+    wanted = _wanted(_timed(board, {}))
+    if board.picked:
+        footage.unpicked(wanted)
+    footage.askable(wanted, sources)
+
+
+def _stocked(
+    board: Storyboard, timed: Sequence[Timed], sources: Sequence[footage.Source]
+) -> tuple[Storyboard, footage.Plan]:
+    """``board`` with each scene of stock footage showing its clip's file, found and fetched, and the plan of them."""
+
+    chosen = footage.plan(_wanted(timed), sources, rule=RULE, require_picks=board.picked, cache=footage.CACHE)
+    files = footage.fetch_plan(chosen, sources, rule=RULE, cache=footage.CACHE)
+    found = []
+    for number, taken in chosen.taken:
+        try:
+            probe(files[number])
+        except ValueError as error:
+            # Kept for good, it would stop every run after this one.
+            files[number].unlink()
+            found.append(f"{named(number - 1, board.scenes[number - 1].text)}: {taken.key}'s file is no clip: {error}.")
+    if found:
+        raise Refused(found)
+    scenes = [
+        replace(scene, show=Footage(files[index + 1], start=scene.show.start, focus=scene.show.focus))
+        if isinstance(scene.show, Stock)
+        else scene
+        for index, scene in enumerate(board.scenes)
+    ]
+    return replace(board, scenes=tuple(scenes)), chosen
+
+
+def survey(board: Storyboard, out: Path) -> dict[str, Any]:
+    """Search for ``board``'s stock footage and render nothing: every candidate of each scene in ``footage.json``
+    and, a still of each, in a contact sheet, in a folder of the video's own in ``out``.
+
+    Where a scene of stock footage is spoken its line is spoken first, as its clip has to last as long; the lines
+    are kept, and a render does not speak them again. ``problems`` are the scenes that cannot be shown yet.
+    """
+
+    check(document(board))
+    stock = [scene for scene in board.scenes if isinstance(scene.show, Stock)]
+    if not stock:
+        raise Refused(["No scene of it shows stock footage."])
+    if hurried := paced(board.scenes, pulse(board)):
+        raise Refused(hurried)
+    sources = footage.configured()
+    try:
+        footage.askable(_wanted(_timed(board, {})), sources, searching=True)
+        clips = {} if all(scene.silent for scene in stock) else _speak(board)
+        wanted = _wanted(_timed(board, clips))
+        found = footage.survey(wanted, sources, rule=RULE, require_picks=board.picked, cache=footage.CACHE)
+    except footage.Refused as refused:
+        raise Refused(refused.reasons) from None
+    folder = out / board.page.folder / SURVEY
+    footage.write_plan(found, folder)
+    sheet = footage.contact_sheet(found, folder, publish.urllib_transport)
+    return {
+        "contact sheet": str(sheet),
+        "candidates": str(folder / footage.FOOTAGE),
+        "scenes": {
+            f"scene {choice.scene}": choice.taken.key if choice.taken else "no clip named" for choice in found.choices
+        },
+        "problems": list(found.problems),
+    }
 
 
 # ── The pictures ─────────────────────────────────────────────────────────────
@@ -739,18 +837,28 @@ async def render(
     written then, and a video an earlier run left there is as it was."""
 
     check(document(board))
-    media = look(board)
-    clips = _speak(board)
-    beats = pulse(board)
-    timed = plan(board.scenes, clips, beats)
-    lengths(timed, media)
-    _looped(board, sum(part.frames for part in timed) / FPS, beats)
+    sources = footage.configured()
+    chosen: footage.Plan | None = None
+    try:
+        _askable(board, sources)
+        media = look(board)
+        clips = _speak(board)
+        beats = pulse(board)
+        timed = _timed(board, clips)
+        lengths(timed, media)
+        _looped(board, sum(part.frames for part in timed) / FPS, beats)
+        if any(isinstance(scene.show, Stock) for scene in board.scenes):
+            board, chosen = _stocked(board, timed, sources)
+            media, timed = look(board), _timed(board, clips)
+            lengths(timed, media)
+    except footage.Refused as refused:
+        raise Refused(refused.reasons) from None
 
     made = not out.exists()
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"{board.page.folder}-", dir=out))
     try:
-        return await _render(board, timed, media, out, work, chromium)
+        return await _render(board, timed, media, chosen, out, work, chromium)
     finally:
         if not keep_work:
             shutil.rmtree(work)
@@ -759,7 +867,13 @@ async def render(
 
 
 async def _render(
-    board: Storyboard, timed: Sequence[Timed], media: Mapping[int, Media], out: Path, work: Path, chromium: str | None
+    board: Storyboard,
+    timed: Sequence[Timed],
+    media: Mapping[int, Media],
+    chosen: footage.Plan | None,
+    out: Path,
+    work: Path,
+    chromium: str | None,
 ) -> dict[str, Any]:
     # Made whole in the work folder, then moved into place.
     folder = work / "made"
@@ -845,6 +959,12 @@ async def _render(
     bundle.write_page(board.page, folder)
     final = out / board.page.folder
     final.mkdir(exist_ok=True)
+    if chosen is not None:
+        footage.write(chosen, (), folder)
+    else:
+        # An earlier video's, whose clips are not in this one.
+        for name in (footage.FOOTAGE, footage.CREDITS):
+            (final / name).unlink(missing_ok=True)
     for file in sorted(folder.iterdir()):
         file.replace(final / file.name)
     return {
@@ -855,6 +975,7 @@ async def _render(
         "scenes": len(timed),
         "spoken": len(spoken),
         "report": str(final / report.MARKDOWN),
+        **({"credits": str(final / footage.CREDITS)} if chosen is not None else {}),
         "to look at": quality["findings"],
     }
 
@@ -883,5 +1004,6 @@ __all__ = [
     "probe",
     "pulse",
     "render",
+    "survey",
     "to_bt709",
 ]

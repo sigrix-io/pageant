@@ -48,12 +48,15 @@ described in `VERSIONING.md`.
   them to every document and frame a lesson loads, before its first frame, as `FontFace`s made from their bytes
   under the families `Pageant Sans` and `Pageant Mono`: the app's own CSP stays on, its own text is untouched,
   and no font is fetched. The thumbnail no longer asks Google Fonts for Inter.
-- `pageant.footage`: stock footage by search words behind one `Source` interface, with Pexels and Pixabay
-  over `urllib` (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`). A rule chooses (upright or wide enough to
-  cover the frame, at least the scene's length, at least 1,080 pixels wide, no clip twice); `footage.json`
-  lists every candidate with the one taken, a person can name another by id, and a plan can require every
-  clip to be named. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's
-  limit stops the run and says when it lifts; `credits.json` names every clip's source, page and maker.
+- Stock footage in a storyboard: a scene may show `Stock("typing on a laptop")`, found by its search words at Pexels
+  or Pixabay (keys from `PEXELS_API_KEY` and `PIXABAY_API_KEY`; one is enough). A rule chooses: a file of the clip
+  covers the frame, it lasts its scene, and no other scene shows it. `pick="pexels:123"` names one instead, and
+  `Storyboard(picked=True)` renders only from clips named so. A scene nothing fits stops the run, named with its
+  words. `credits.json` beside the video names every clip's source, page and maker, and `footage.json` what was found.
+- `pageant short footage STORYBOARD` searches alone, and writes a contact sheet, a still of each candidate, to
+  choose from. Searches are kept 24 hours and files for good in `~/.cache/pageant/footage/`; a source's limit stops
+  the run and says when it lifts.
+- `pageant.footage`, which does both, over `urllib`, with each site behind one `Source` interface.
 - `music.Seeded()` as a lesson's `music`: Pageant's bed in another key and at another tempo, drawn from the
   lesson's folder (`Seeded("words")`: from those words), so two lessons differ and one is the same each
   time. `Lesson.music_level` (0.14 unless it says) is how much of the track the mix keeps, and the report
