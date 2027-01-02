@@ -426,6 +426,7 @@ STORYBOARD_TABLES = {
     "### `footage`": ("scenes", "*", "footage"),
     "### `still`": ("scenes", "*", "still"),
     "### `card`": ("scenes", "*", "card"),
+    "### `stock`": ("scenes", "*", "stock"),
 }
 
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sigrix.io/schemas/pageant/1/storyboard.schema.json",
   "title": "A storyboard, format pageant-storyboard/1",
-  "description": "A vertical video as its scenes in order, each a line and what it shows, which pageant short renders. A reader ignores a member it does not know and refuses a format it does not know. Some rules no schema here states, and SPEC.md lists them: a scene shows one of footage, still and card; the first scene has nothing to fade from; a silent scene has no spoken words; and the files a storyboard names have to be there and fit.",
+  "description": "A vertical video as its scenes in order, each a line and what it shows, which pageant short renders. A reader ignores a member it does not know and refuses a format it does not know. Some rules no schema here states, and SPEC.md lists them: a scene shows one of footage, still, card and stock; a clip of stock footage is from a source the reader has and in one scene alone; the first scene has nothing to fade from; a silent scene has no spoken words; and the files a storyboard names have to be there and fit.",
   "$comment": "A pattern that holds a whole value ends in (?![\\s\\S]), which is the end of the text in every regular expression engine; $ is not, since in some it also matches before a final line break.",
   "type": "object",
   "required": ["format", "page", "scenes"],
@@ -121,6 +121,10 @@
       "maxLength": 500,
       "description": "The product's mark, an SVG, PNG, JPEG or WebP file, which the cards draw."
     },
+    "picked": {
+      "type": "boolean",
+      "description": "Whether every clip of stock footage has to be one a person named, by its pick: a scene with none named then stops the render."
+    },
     "scenes": {
       "type": "array",
       "minItems": 1,
@@ -129,7 +133,7 @@
       "items": {
         "type": "object",
         "required": ["text"],
-        "description": "A scene: a line, and what it shows, which is one of footage, still and card.",
+        "description": "A scene: a line, and what it shows, which is one of footage, still, card and stock.",
         "properties": {
           "text": {
             "type": "string",
@@ -246,6 +250,37 @@
               "mark": {
                 "type": "boolean",
                 "description": "Whether the card draws the storyboard's mark: true, unless it says."
+              }
+            }
+          },
+          "stock": {
+            "type": "object",
+            "required": ["words"],
+            "description": "A clip of free stock footage, found by search words and credited beside the video.",
+            "properties": {
+              "words": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 100,
+                "description": "What to search for, in English, for this scene alone, such as typing on a laptop."
+              },
+              "pick": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+:[A-Za-z0-9_-]+(?![\\s\\S])",
+                "maxLength": 100,
+                "description": "The clip a person chose, by its source and its id there, such as pexels:123. Left out, the first that fits is taken."
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Where in the clip the scene starts, in seconds: 0, unless it says."
+              },
+              "focus": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": 0, "maximum": 1 },
+                "description": "The point the picture is cropped about, as shares of its width and its height: [0.5, 0.5], its middle, unless it says."
               }
             }
           }

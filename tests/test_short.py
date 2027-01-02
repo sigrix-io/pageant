@@ -25,9 +25,10 @@ from typing import Any
 
 import pytest
 import short_check
+from test_footage import Net, _pexels
 
-from pageant import bundle, cli, storyboard
-from pageant.storyboard import Card, Footage, Music, Refused, Scene, Still, Storyboard
+from pageant import bundle, cli, footage, publish, storyboard
+from pageant.storyboard import Card, Footage, Music, Refused, Scene, Still, Stock, Storyboard
 
 REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
 
@@ -76,6 +77,9 @@ class Tone:
 def _own_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # The voice's alone: XDG_CACHE_HOME would move Playwright's browsers too.
     monkeypatch.setattr(narrate, "cache_folder", lambda: tmp_path / "cache")
+    monkeypatch.setattr(footage, "CACHE", tmp_path / "cache" / "footage")
+    for site in footage.SOURCES.values():
+        monkeypatch.delenv(site.variable, raising=False)
 
 
 def test_every_matrix_is_named_as_every_ffmpeg_names_it() -> None:
@@ -471,6 +475,9 @@ def test_a_storyboard_with_no_spoken_line_has_its_music_and_no_voice(tmp_path: P
     )
     (tmp_path / "out" / "a-short").mkdir(parents=True)
     (tmp_path / "out" / "a-short" / "youtube.txt").write_text("kept", encoding="utf-8")
+    # An earlier video's, which had stock footage.
+    for name in ("credits.json", "footage.json"):
+        (tmp_path / "out" / "a-short" / name).write_text("[]", encoding="utf-8")
 
     made = _render(board, tmp_path / "out", chromium)
 
@@ -483,6 +490,7 @@ def test_a_storyboard_with_no_spoken_line_has_its_music_and_no_voice(tmp_path: P
     assert "And read this one" in (folder / "captions.vtt").read_text(encoding="utf-8")
     assert "after the last line" not in (folder / "report.md").read_text(encoding="utf-8")
     assert (folder / "youtube.txt").read_text(encoding="utf-8") == "kept"
+    assert not (folder / "credits.json").exists() and not (folder / "footage.json").exists()
 
 
 def test_a_card_that_cannot_be_drawn_stops_the_render_and_leaves_an_earlier_video_as_it_was(
@@ -501,3 +509,166 @@ def test_a_card_that_cannot_be_drawn_stops_the_render_and_leaves_an_earlier_vide
 
     assert earlier.read_bytes() == b"an earlier one"
     assert [path.name for path in (tmp_path / "out").iterdir()] == ["a-short"]
+
+
+# ── Stock footage ────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def pexels(monkeypatch: pytest.MonkeyPatch) -> Net:
+    """Pexels, played: two clips that fit 2.4 s, told apart by their length, and one too narrow."""
+
+    net = Net(
+        {
+            "api.pexels.com": publish.Response(
+                200, {}, _pexels((1, 9, 720, 1280), (2, 3, 1080, 1920), (3, 4, 1080, 1920))
+            )
+        }
+    )
+    monkeypatch.setattr(footage, "configured", lambda: [footage.Pexels(net, {"PEXELS_API_KEY": "a key"})])
+    monkeypatch.setattr(publish, "urllib_transport", net)
+    return net
+
+
+def _answers(net: Net, clip: Path) -> None:
+    net.answers["videos.pexels.com"] = publish.Response(200, {}, clip.read_bytes())
+
+
+def _addresses(net: Net, host: str) -> list[str]:
+    return [request.url for request in net.requests if f"//{host}/" in request.url]
+
+
+def test_a_storyboard_that_asks_for_every_clip_to_be_picked_renders_once_each_is(
+    tmp_path: Path, chromium: str | None, pexels: Net
+) -> None:
+    _answers(pexels, _clip(tmp_path / "found.mp4", 4))
+    out, voice = tmp_path / "out", Tone()
+    scenes = (
+        Scene("Read this.", Stock("papers on a desk"), silent=True),
+        Scene("0.5 a card, whose line is a good deal longer", Card("One"), join="fade"),
+    )
+    board = _board(*scenes, voice=voice, picked=True, music=Music(bed="none"))
+
+    with pytest.raises(Refused, match=r'Scene 1 \("papers on a desk"\) names no clip'):
+        _render(board, out, chromium)
+    assert pexels.requests == [] and voice.said == [] and not out.exists()
+
+    picked = Scene("Read this.", Stock("papers on a desk", pick="pexels:3", start=1), silent=True)
+    board = _board(picked, scenes[1], voice=voice, picked=True, music=Music(bed="none"))
+    pexels.clips["3"] = json.dumps(json.loads(_pexels((3, 4, 1080, 1920)))["videos"][0]).encode()
+    made = _render(board, out, chromium)
+
+    folder = out / "a-short"
+    assert short_check.problems(folder) == []
+    assert made["credits"] == str(folder / "credits.json")
+    [credit] = json.loads((folder / "credits.json").read_text(encoding="utf-8"))
+    assert credit == {
+        "scene": 1,
+        "id": "pexels:3",
+        "source": "pexels",
+        "page": "https://www.pexels.com/video/3/",
+        "maker": "Ann",
+        "maker_page": "https://www.pexels.com/@ann",
+        "terms": "https://www.pexels.com/license/",
+    }
+    assert json.loads((folder / "footage.json").read_text(encoding="utf-8"))["scenes"][0]["taken"] == "pexels:3"
+    raw = _ffmpeg(
+        *("-i", str(folder / "video.mp4"), "-frames:v", "1", "-vf"),
+        *("scale=in_color_matrix=bt709,crop=16:16:200:200,scale=1:1,format=rgb24", "-f", "rawvideo", "-"),
+    )
+    assert np.abs(np.frombuffer(raw, np.uint8).astype(int) - (0x30, 0x60, 0xA0)).max() <= 6, "the clip is shown"
+
+    asked = len(pexels.requests)
+    short._stocked(board, short.plan(board.scenes, short._speak(board)), footage.configured())
+    assert len(pexels.requests) == asked, "a second run asks the network for nothing"
+
+
+def test_stock_footage_has_to_last_its_line_once_it_is_spoken_and_the_fade_after_it(
+    tmp_path: Path, pexels: Net
+) -> None:
+    _answers(pexels, _clip(tmp_path / "found.mp4", 4))
+    board = _board(
+        # 2.0 s and 0.7 round it fit the 3 s clip; the half second of the fade does not.
+        Scene("2.0 s said", Stock("a desk")),
+        Scene("2.0 s more", Stock("a desk"), join="fade"),
+        Scene("9.0 s too long", Stock("a desk")),
+    )
+    with pytest.raises(Refused) as refused:
+        _render(board, tmp_path / "out")
+
+    [reason] = refused.value.reasons
+    assert reason.startswith('Scene 3 ("a desk"): no clip fits, of 3 found') and "9.70 s" in reason
+    assert _addresses(pexels, "videos.pexels.com") == [], "no clip is fetched for a run that stops"
+    assert not (tmp_path / "out").exists()
+
+    timed = short.plan(board.scenes[:2], short._speak(board))
+    shown, chosen = short._stocked(_board(*board.scenes[:2]), timed, footage.configured())
+    assert [clip.key for _, clip in chosen.taken] == ["pexels:3", "pexels:2"]
+    assert all(isinstance(scene.show, Footage) for scene in shown.scenes)
+
+
+def test_a_clip_shorter_than_its_source_says_stops_the_render(tmp_path: Path, pexels: Net) -> None:
+    _answers(pexels, _clip(tmp_path / "found.mp4", 1))
+
+    with pytest.raises(Refused, match=r"Scene 1 .*pexels_2-1080x1920\.mp4 has 1\.00 s .* needs 2\.40 s"):
+        _render(_board(Scene("Read this.", Stock("a desk"), silent=True)), tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_file_that_is_no_clip_is_not_kept(tmp_path: Path, pexels: Net) -> None:
+    pexels.answers["videos.pexels.com"] = publish.Response(200, {}, b"<html>busy</html>")
+    board = _board(Scene("Read this.", Stock("a desk"), silent=True))
+
+    for asked in (1, 2):
+        with pytest.raises(Refused, match="Scene 1 .*pexels:2's file is no clip"):
+            _render(board, tmp_path / "out")
+        assert len(_addresses(pexels, "videos.pexels.com")) == asked, "the next run asks for it again"
+
+
+def test_stock_footage_with_no_key_stops_before_anything_is_spoken(tmp_path: Path) -> None:
+    voice = Tone()
+    board = _board(Scene("1.0 said", Stock("a desk")), voice=voice)
+
+    for run in (lambda: _render(board, tmp_path / "out"), lambda: short.survey(board, tmp_path / "out")):
+        with pytest.raises(Refused, match="PEXELS_API_KEY or PIXABAY_API_KEY"):
+            run()
+    assert voice.said == [] and not (tmp_path / "out").exists()
+
+
+def test_the_footage_command_writes_a_sheet_to_choose_from_and_renders_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pexels: Net
+) -> None:
+    pexels.answers["images.pexels.com"] = publish.Response(200, {}, b"JPG")
+    document = {
+        "format": storyboard.FORMAT,
+        "page": {"slug": "a-short", "title": "A short", "summary": "One."},
+        "picked": True,
+        "scenes": [
+            # Neither a file that is missing nor a line of another scene keeps a person from choosing.
+            {"text": "Spoken.", "footage": {"file": "gone.mp4"}},
+            {"text": "Read this.", "silent": True, "stock": {"words": "a desk"}},
+        ],
+    }
+    board = tmp_path / "board.json"
+    board.write_text(json.dumps(document), encoding="utf-8")
+
+    assert cli.main(["short", "footage", str(board)]) == 0
+    made = json.loads(capsys.readouterr().out)
+    folder = tmp_path / "out" / "a-short" / "footage"
+    assert made["contact sheet"] == str(folder / "contact-sheet.html") and made["scenes"] == {
+        "scene 2": "no clip named"
+    }
+    assert {path.name for path in folder.iterdir()} == {"contact-sheet.html", "footage.json", "frames"}
+    assert (folder / "contact-sheet.html").read_text(encoding="utf-8").count("<img") == 3
+    assert [path.name for path in folder.parent.iterdir()] == ["footage"], "no video"
+    assert _addresses(pexels, "videos.pexels.com") == [], "no clip is fetched to look at"
+
+    document["scenes"][1]["stock"]["pick"] = "pexels:1"  # type: ignore[index]
+    board.write_text(json.dumps(document), encoding="utf-8")
+    assert cli.main(["short", "footage", str(board)]) == 1, "a clip that cannot be shown"
+    assert "covers the frame" in json.loads(capsys.readouterr().out)["problems"][0]
+
+    del document["scenes"][1]  # type: ignore[attr-defined]
+    board.write_text(json.dumps(document), encoding="utf-8")
+    assert cli.main(["short", "footage", str(board)]) == 1
+    assert "No scene of it shows stock footage" in capsys.readouterr().err

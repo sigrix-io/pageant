@@ -355,7 +355,7 @@ hook has already run: the page, drawn for a time before 0, is the video's first 
 ### A vertical video from files you have
 
 A lesson films a product's page. A **storyboard** is a vertical video made of files: clips, pictures and
-cards, each under a line.
+cards, each under a line. A scene may also show [stock footage](#stock-footage), found by search words.
 
 ```bash
 pageant short notebook/short.py
@@ -450,17 +450,56 @@ A finding is something to look at: the video is written whatever the report says
 
 ## Stock footage
 
-`pageant.footage` finds footage by search words for a scene (`Stock("typing on a laptop", length=4)`) from
-Pexels (`PEXELS_API_KEY`) and Pixabay (`PIXABAY_API_KEY`), each a `footage.Source`. `footage.plan` chooses
-each scene's clip by a rule, or takes the one a person named (`pick="pexels:123"`), and stops, naming the
-scene, when nothing fits. `footage.write` writes `footage.json` (every candidate, the one taken) and
-`credits.json`; `footage.contact_sheet` makes a page of one still per candidate to read before rendering.
-Searches are kept for 24 hours and files for good in `~/.cache/pageant/footage/`.
+A storyboard's scene can show a clip of free stock footage, found by search words, from Pexels or Pixabay:
 
-Terms of use: **not yet read for this addition.** Both sources were added from the story's summary
-(Pexels: 200 requests an hour; Pixabay: cache requests 24 hours, no systematic mass downloads, no
-endorsement implied); a person must read Pexels' and Pixabay's current terms and record the date here before
-a video made with this ships.
+```python
+from pageant.storyboard import Card, Scene, Stock, Storyboard
+
+STORYBOARD = Storyboard(
+    page=pages.NOTEBOOK_SHORT,
+    picked=True,
+    scenes=(
+        Scene("Notes pile up.", Stock("papers on a desk", pick="pexels:123"), silent=True),
+        Scene("Wherever you write.", Stock("typing on a laptop"), silent=True),
+        Scene("Try it today.", Card("Notebook"), silent=True),
+    ),
+)
+```
+
+Each source takes a key of your own, in `PEXELS_API_KEY` or `PIXABAY_API_KEY`; one is enough, and with both,
+Pexels' clips come first. Then:
+
+```bash
+pageant short footage notebook/short.py
+```
+
+searches, renders nothing, and writes `contact-sheet.html` into `notebook/out/notebook-short/footage/`: a still of
+every clip found for each scene, with its id, its length, its page, and why it cannot be shown if it cannot.
+`footage.json` beside it says the same. Name the clip you want by its id (`pick="pexels:123"`), and
+`pageant short` renders it. The command ends with an error if nothing fits a scene, once the sheet is written. Where
+a scene of stock footage is spoken, its line is spoken first, since its clip has to last as long.
+
+- **What fits**: a clip with a file that covers the frame, 1080×1920, without being scaled up; that lasts its scene
+  (from `start`, and through a fade into the next); and that no other scene shows.
+- **With no `pick`**, the first clip that fits is taken. With `picked=True` on the storyboard, a scene with no clip
+  named stops the render, so nothing is shown that no person chose: use it for an advert.
+- **A scene nothing fits stops the render**, named with its words, and nothing is put in its place.
+- **`credits.json`** beside the video names each clip's source, page and maker, and the terms it was taken under.
+- **Kept in `~/.cache/pageant/footage/`**: searches for 24 hours, and the clips a video shows for good, so a second run
+  asks the network for nothing. A source's limit stops the run, which says when it lifts.
+
+A source gives a clip's length to the second, so one that turns out a little short of its scene is found out once
+it is fetched, and stops the render as any short clip does.
+
+**The people in a clip** did not agree to your video: Pixabay asks for no model release, and Pexels does not promise
+one. Both forbid implying that a person or a brand shown endorses a product. Search for things and places rather than
+people, and watch the whole clip before you pick it: the sheet has one frame of it.
+
+**Terms, last read on 2026-11-14:** [Pexels' licence](https://www.pexels.com/license/) and API, and
+[Pixabay's](https://pixabay.com/service/license-summary/). On that day both let a clip be used commercially; Pexels
+allowed 200 requests an hour and 20,000 a month, and Pixabay 100 a minute, with searches kept for 24 hours and no
+systematic mass downloads. They have not been read since: read them on the day before you publish a video made with
+either.
 
 ## Starting the product: the start hook
 
@@ -630,6 +669,7 @@ scripted: its page is the one it films, and its command really runs.
 | `pageant record LESSON.py [--out DIR] [--chromium PATH] [--keep-work]` | records the lesson the file names as `LESSON` into `out/` beside it; `--chromium` (or `PAGEANT_CHROMIUM`) drives a Chromium headless shell already installed (`chrome-headless-shell`) rather than Playwright's, and `--keep-work` keeps the frames, the audio and the app's work folder |
 | `pageant rehearse LESSON.py [--out DIR] [--chromium PATH] [--keep-work]` | runs the lesson through as `record` would, with nothing spoken or filmed and its long waits cut short, and stops where `record` would, keeping the page as `failure.png` in its folder in `out/`; `--keep-work` keeps the app's work folder |
 | `pageant short STORYBOARD [--out DIR] [--chromium PATH] [--keep-work]` | renders a storyboard, a Python file naming `STORYBOARD` or a `pageant-storyboard/1` document (`.json`), as a vertical video in a folder of its own in `out/` beside it; `--chromium` is as for `record`, and `--keep-work` keeps the captions' frames, the cards and the audio |
+| `pageant short footage STORYBOARD [--out DIR]` | searches for a storyboard's [stock footage](#stock-footage) and renders nothing: a contact sheet of the clips found for each scene, in `footage/` in the video's folder |
 | `pageant pack PAGES.py [--out DIR] [--zip FILE]` | zips the recorded lessons of `PATH`, as `out/lessons.zip` unless `--zip` names another |
 | `pageant youtube-text PAGES.py [--out DIR] [--link SLUG=URL ...]` | writes each recorded lesson's `youtube.txt` from `PATH` and `PRODUCT`, and each Short's that `SHORTS` names |
 | `pageant auth youtube [--port N]` | signs in to YouTube once, in a browser, and prints the settings to keep |

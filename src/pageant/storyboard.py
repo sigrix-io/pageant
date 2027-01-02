@@ -9,6 +9,7 @@ the format ``pageant-storyboard/1``, which is what a draft is held to before any
         scenes=(
             Scene("Notes pile up.", Footage("desk.mp4", start=2)),
             Scene("Notebook keeps them on one page.", Still("page.png"), join="fade"),
+            Scene("Wherever you write.", Stock("typing on a laptop"), silent=True),
             Scene("Try it today.", Card("Notebook", sub="One page"), silent=True),
         ),
     )
@@ -28,7 +29,7 @@ from dataclasses import dataclass, field, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pageant import bundle, schema
+from pageant import bundle, footage, schema
 
 if TYPE_CHECKING:
     from pageant.narrate import Speaker
@@ -37,7 +38,7 @@ FORMAT = "pageant-storyboard/1"
 #: The beds a storyboard can name: ``none`` is no music. A bed added here needs no new version of the format.
 BEDS = ("calm", "seeded", "none")
 #: What a scene may show, by the member that says it.
-SHOWS = ("footage", "still", "card")
+SHOWS = ("footage", "still", "card", "stock")
 _SCHEMA = schema.load(schema.STORYBOARD)
 
 
@@ -86,10 +87,27 @@ class Card:
 
 
 @dataclass(frozen=True)
+class Stock:
+    """A clip of free stock footage, found by search words (``footage.py``) and credited beside the video."""
+
+    #: What to search for, in English, for this scene alone: at most 100 characters.
+    words: str
+    #: The clip a person chose, by its source and its id there: ``"pexels:123"``.
+    pick: str | None = None
+    #: As a ``Footage``'s.
+    start: float = 0.0
+    focus: tuple[float, float] = (0.5, 0.5)
+
+
+#: What a scene may show.
+Show = Footage | Still | Card | Stock
+
+
+@dataclass(frozen=True)
 class Scene:
     #: The line, as the caption shows it.
     text: str
-    show: Footage | Still | Card
+    show: Show
     #: What the voice says, where it says the line differently.
     spoken: str = ""
     #: The line's own speed, in place of the storyboard's.
@@ -124,13 +142,18 @@ class Storyboard:
     music: Music = field(default_factory=Music)
     #: The product's mark, which the cards draw.
     mark: str | Path | None = None
+    #: Whether every clip of stock footage has to be one a person named (``Stock.pick``): a scene with none
+    #: named then stops the render.
+    picked: bool = False
     #: As ``Lesson.pronounce``, in a Python file alone: a document's scene has its ``spoken``.
     pronounce: Mapping[str, str] = field(default_factory=dict)
 
     def within(self, folder: Path) -> Storyboard:
         """This storyboard with each file it names found from ``folder``, its own file's."""
 
-        def shown(show: Footage | Still | Card) -> Footage | Still | Card:
+        def shown(show: Show) -> Show:
+            if isinstance(show, Stock):
+                return show
             if isinstance(show, Card):
                 return show if show.picture is None else replace(show, picture=folder / show.picture)
             return replace(show, file=folder / show.file)
@@ -156,6 +179,7 @@ def document(board: Storyboard) -> dict[str, Any]:
         "language": board.language,
         "music": _said(board.music),
         **({"mark": str(board.mark)} if board.mark is not None else {}),
+        **({"picked": True} if board.picked else {}),
         "scenes": [
             {**_said(replace(scene, show=None)), type(scene.show).__name__.lower(): _said(scene.show)}  # type: ignore[arg-type]
             for scene in board.scenes
@@ -189,6 +213,7 @@ def rules(data: Mapping[str, Any]) -> list[schema.Problem]:
         broken("/music", "names a bed and a file, and one of them plays.")
     if music.get("bed", BEDS[0]) not in BEDS:
         broken("/music/bed", f"is not a bed Pageant has: {', '.join(BEDS)}.")
+    picks: set[str] = set()
     for index, scene in enumerate(data["scenes"]):
         at = f"/scenes/{index}"
         shows = [name for name in SHOWS if name in scene]
@@ -200,6 +225,14 @@ def rules(data: Mapping[str, Any]) -> list[schema.Problem]:
             for member in ("spoken", "speed"):
                 if member in scene:
                     broken(f"{at}/{member}", "is the voice's, and a silent scene's line is not spoken.")
+        pick = scene.get("stock", {}).get("pick", "")
+        if not pick:
+            continue
+        if pick.partition(":")[0] not in footage.SOURCES:
+            broken(f"{at}/stock/pick", f"is from no source Pageant has: {', '.join(footage.SOURCES)}.")
+        elif pick in picks:
+            broken(f"{at}/stock/pick", "is a clip another scene shows, and no clip is shown twice.")
+        picks.add(pick)
     return found
 
 
@@ -246,7 +279,7 @@ def read(data: Any) -> Storyboard:
         ),
         scenes=tuple(_scene(scene) for scene in data["scenes"]),
         music=Music(**_known(Music, data.get("music", {}))),
-        **{name: data[name] for name in ("voice", "speed", "language", "mark") if name in data},
+        **{name: data[name] for name in ("voice", "speed", "language", "mark", "picked") if name in data},
     )
 
 
@@ -259,7 +292,7 @@ def _known(kind: type, data: Mapping[str, Any]) -> dict[str, Any]:
 
 def _scene(data: Mapping[str, Any]) -> Scene:
     kind, said = next(
-        (kind, data[name]) for name, kind in zip(SHOWS, (Footage, Still, Card), strict=True) if name in data
+        (kind, data[name]) for name, kind in zip(SHOWS, (Footage, Still, Card, Stock), strict=True) if name in data
     )
     words = {name: value for name, value in _known(Scene, data).items() if name != "show"}
     return Scene(show=kind(**_known(kind, said)), **words)
@@ -288,6 +321,7 @@ __all__ = [
     "Refused",
     "Scene",
     "Still",
+    "Stock",
     "Storyboard",
     "check",
     "document",

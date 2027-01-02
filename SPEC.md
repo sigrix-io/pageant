@@ -71,13 +71,14 @@ A JSON object, in UTF-8.
 
 ## A storyboard
 
-A vertical video as its scenes in order, each a line and what it shows, made from files a person has. It is
+A vertical video as its scenes in order, each a line and what it shows, made from files a person has and free
+stock footage. It is
 a JSON object, in UTF-8, whose format is **`pageant-storyboard/1`**. `pageant short` renders one, from
 this document or from a Python file that says the same, and holds both to what is here; a program that
 drafts storyboards holds its drafts to the same schema and case table.
 
 A file a storyboard names is a path from the storyboard's own folder, or an absolute one. It is a file:
-a storyboard names no address and no search.
+a storyboard names no address. What it has no file of it may ask for by search words (`stock`, below).
 
 ### A storyboard's members
 
@@ -90,6 +91,7 @@ a storyboard names no address and no search.
 | `language` | no | The lines' language, at most 16 characters, such as `en-us`, which it is unless it says: what the voice speaks in, and the audio track's language tag. |
 | `music` | no | What plays under the lines: below. Left out, it is the calm bed. |
 | `mark` | no | The product's mark, which the cards draw: an SVG, PNG, JPEG or WebP file, its path at most 500 characters. |
+| `picked` | no | `true` for a storyboard whose every clip of stock footage has to be one a person named (its `pick`): a scene with none named then stops the render. |
 | `scenes` | yes | The scenes, in order: from 1 to 60 of them, each as below. |
 
 ### `page`
@@ -128,6 +130,7 @@ a storyboard names no address and no search.
 | `footage` | no | A video clip: below. |
 | `still` | no | A picture: below. |
 | `card` | no | A card: below. |
+| `stock` | no | A clip of stock footage: below. |
 
 ### `footage`
 
@@ -161,11 +164,25 @@ Held with a slow move in: 1.08 times larger at the scene's end.
 | `picture` | no | A picture over the words: an SVG, PNG, JPEG or WebP file, its path at most 500 characters. |
 | `mark` | no | `false` for a card without the storyboard's `mark`. |
 
+### `stock`
+
+A clip of free stock footage, found by search words, cut to the scene as `footage` is, and credited beside the
+video.
+
+| Member | Required | What it is |
+| --- | --- | --- |
+| `words` | yes | What to search for, in English, for this scene alone: not blank, at most 100 characters. |
+| `pick` | no | The clip a person chose, by its source and its id there, such as `pexels:123`: at most 100 characters. Left out, the first that fits is taken. |
+| `start` | no | Where in the clip the scene starts, in seconds, from 0, which it is unless it says. |
+| `focus` | no | The point the picture is cropped about: 2 numbers from 0 to 1, as footage's. |
+
 ### What the schema cannot say
 
 A reader refuses a storyboard that breaks one of these, and the case table's `beyond` has each:
 
-- A scene shows one of `footage`, `still` and `card`: not none, and not two.
+- A scene shows one of `footage`, `still`, `card` and `stock`: not none, and not two.
+- A `pick` is from a source the reader has, `pexels` or `pixabay`, and no two scenes pick the same clip. A new
+  source needs no new version.
 - The first scene does not `fade`: there is none before it.
 - A `silent` scene has no `spoken` and no `speed`.
 - `music` names a `bed` or a `file`, not both, and a bed the reader has. A new bed needs no new version.
@@ -178,7 +195,10 @@ And a renderer refuses, naming each scene, before it writes anything:
   its line with 0.25 s before it and 0.45 s after, and a silent one 60 ms a character and never under 2.4 s;
   each is rounded up to a whole frame, of 60 a second. A scene runs on for the half second of a fade into the
   next, and its clip has to last that too. What a line lasts is known once it is spoken, so a spoken
-  scene's clip is checked then.
+  scene's clip is checked then;
+- a scene of stock footage no clip fits. One fits if a file of it covers the frame, it lasts its scene, and no
+  other scene shows it;
+- a scene of stock footage with no `pick`, where the storyboard says `picked`.
 
 ## What a reader does
 

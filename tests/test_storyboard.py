@@ -16,7 +16,7 @@ import pytest
 from test_schemas import DOCUMENTS, TABLES, _apply
 
 from pageant import bundle, cli, schema, storyboard
-from pageant.storyboard import Card, Footage, Music, Scene, Still, Storyboard
+from pageant.storyboard import Card, Footage, Music, Scene, Still, Stock, Storyboard
 
 TABLE, TAKEN = TABLES[schema.STORYBOARD], DOCUMENTS[schema.STORYBOARD]
 FULL = TAKEN["a storyboard with every member"]
@@ -66,6 +66,8 @@ def test_a_document_is_read_and_said_back_as_it_was() -> None:
     assert board.scenes[0].show == Footage("desk.mp4", start=2.5, focus=(0.5, 0.4))
     assert board.scenes[1].show == Still("page.png", focus=(0.5, 0.3))
     assert isinstance(board.scenes[2].show, Card) and board.scenes[2].show.points == ("Write a note", "Add it")
+    assert board.scenes[3].show == Stock("typing on a laptop", pick="pexels:123", start=1.5, focus=(0.5, 0.6))
+    assert board.picked
     said = storyboard.document(board)
     # What the document left to its default is said back as that.
     assert said["scenes"][2].pop("join") == "cut"
