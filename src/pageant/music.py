@@ -150,8 +150,22 @@ class Tuning:
         return 60 / self.bpm
 
     @property
+    def pulse(self) -> Pulse:
+        """The beats of a bed played in it, which starts on its first."""
+
+        return Pulse(self.beat)
+
+    @property
     def chord_seconds(self) -> float:
         return 8 * self.beat
+
+
+@dataclass(frozen=True)
+class Pulse:
+    """Where a track's beats are, in seconds: one at ``first``, and one every ``beat`` before and after it."""
+
+    beat: float
+    first: float = 0.0
 
 
 #: The bed every lesson has unless it says: D major at 80 bpm, from a generator seeded with 7.

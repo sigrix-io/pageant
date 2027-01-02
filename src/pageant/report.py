@@ -12,6 +12,8 @@ against the frames the film kept.
   and how far under the voice it sat, in dB, while a line was spoken and between lines.
 - **A caption held past its voice**: a line still on screen ``PAST_VOICE`` seconds after its voice
   and the breath after it have ended, which a viewer sits through as dead air.
+- **Read**: each line nothing spoke, in a storyboard (``short.py``): how long it was on screen against how long
+  it takes to read. A storyboard with no voice has this, and nothing of a voice.
 - **No voice**: the longest stretch between the first line and the end of the last with nothing
   spoken (``SILENCE``).
 - **A still picture**: the longest stretch over the same span in which no frame changed (``STILL``),
@@ -74,12 +76,14 @@ SHORT_TAIL = 3.0
 @dataclass(frozen=True)
 class Line:
     """A caption as it was on screen, and how long its voice took with the lead before it and the
-    breath after, which is 0 for a line nothing spoke."""
+    breath after, which is 0 for a line nothing spoke. ``reads`` is how long a storyboard's line that nothing
+    spoke takes to read."""
 
     start: float
     end: float
     text: str
     spoken: float = 0.0
+    reads: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -290,8 +294,21 @@ def build(
             found.append(f"A caption stays up {extra:.1f} s after its voice at {_clock(line.start)}: “{line.text}”")
 
     spoken = _merged(voiced)
+    read = [line for line in lines if line.reads > 0]
+    if read:
+        report["read"] = [
+            {
+                "at": round(line.start, 1),
+                "text": line.text,
+                "shown": round(line.end - line.start, 2),
+                "reads": line.reads,
+            }
+            for line in read
+        ]
+    # A storyboard with no voice: its picture is looked at from end to end, and nothing is said of a voice.
+    voiceless = bool(read) and not spoken
     first = spoken[0][0] if spoken else 0.0
-    last = spoken[-1][1] if spoken else 0.0
+    last = spoken[-1][1] if spoken else seconds if voiceless else 0.0
     gaps = sorted(
         ((after - before, before) for (_, before), (after, _) in zip(spoken, spoken[1:], strict=False)), reverse=True
     )
@@ -309,7 +326,9 @@ def build(
             + "; each line's time is shared over its words by their sounds."
         )
     for gap, at in gaps:
-        if gap > SILENCE:
+        # A stretch with lines to read in it is not dead air.
+        reading = sum(max(0.0, min(line.end, at + gap) - max(line.start, at)) for line in read)
+        if gap - reading > SILENCE:
             found.append(f"Nothing is said for {gap:.1f} s from {_clock(at)}.")
 
     starts: list[int] = []
@@ -341,6 +360,10 @@ def build(
 
     after = seconds - last
     report["end"] = {"after_last_line": round(after, 1)}
+    if voiceless:
+        if music is not None:
+            report["music"] = {"level": music["level"]}
+        del report["voice"], report["end"], report["captions"]["longest_past_voice"]
     if spoken and vertical and after > SHORT_TAIL:
         found.append(
             f"The video runs {after:.1f} s after its last line; a Short has no end screen and plays again "
@@ -383,7 +406,7 @@ def markdown(report: dict[str, Any], title: str) -> str:
         target = f" (target {sound['target']:g})" if sound["target"] is not None else ""
         rows.append(("Loudness", f"{sound['integrated']:g} LUFS{target}, true peak {sound['true_peak']:g} dBTP"))
     captions = report["captions"]
-    worst = captions["longest_past_voice"][0] if captions["longest_past_voice"] else None
+    worst = next(iter(captions.get("longest_past_voice", ())), None)
     if report.get("music"):
         heard = report["music"]
         parts = [f"{heard['level']:g} of the track"]
@@ -405,16 +428,21 @@ def markdown(report: dict[str, Any], title: str) -> str:
             ),
         )
     )
-    silence = report["voice"]["longest_silence"]
-    rows.append(
-        (
-            "Voice",
-            f"the longest stretch with none: {silence['seconds']:g} s at {_clock(silence['at'])}"
-            if silence
-            else "one line, or none",
+    for line in report.get("read", ()):
+        rows.append(
+            (f"Read at {_clock(line['at'])}", f"{line['shown']:g} s up, {line['reads']:.2f} s to read: {line['text']}")
         )
-    )
-    voice = report["voice"]
+    voice = report.get("voice", {})
+    if voice:
+        silence = voice["longest_silence"]
+        rows.append(
+            (
+                "Voice",
+                f"the longest stretch with none: {silence['seconds']:g} s at {_clock(silence['at'])}"
+                if silence
+                else "one line, or none",
+            )
+        )
     if voice.get("words_timed") or voice.get("words_shared"):
         rows.append(
             (
@@ -441,7 +469,7 @@ def markdown(report: dict[str, Any], title: str) -> str:
             f"{picture['longest_still']['seconds']:g} s at {_clock(picture['longest_still']['at'])}",
         )
     )
-    if report["voice"]["last_ends"]:
+    if voice.get("last_ends"):
         rows.append(("End", f"{report['end']['after_last_line']:g} s after the last line"))
     if report["chapters"]:
         rows.append(("Chapters", ", ".join(f"{_clock(c['at'])} {c['title']}" for c in report["chapters"])))

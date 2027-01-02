@@ -71,7 +71,23 @@ def test_a_document_is_read_and_said_back_as_it_was() -> None:
     assert said["scenes"][2].pop("join") == "cut"
     for scene in said["scenes"][:2]:
         assert scene.pop("silent") is False
+    for scene in said["scenes"]:
+        assert scene.pop("style") == "caption"
     assert said == FULL
+
+
+def test_a_storyboard_of_statements_is_read_and_said_back_as_it_was() -> None:
+    document = TAKEN["a storyboard of statements"]
+
+    board = storyboard.read(document)
+
+    assert board.music == Music(file="score.mp3", tempo=120, first_beat=0.25) and board.mark_corner == "top-left"
+    assert board.scenes[0].style == "statement" and board.scenes[0].beats == 8 and board.scenes[1].seconds == 4
+    assert board.scenes[0].line == "Every note on one page.", "the stars are not part of the line"
+    assert dataclasses.replace(board.scenes[0], style="caption").line == "Every note on *one page*."
+    again = storyboard.document(board)
+    storyboard.check(again)
+    assert storyboard.read(again) == board
 
 
 def test_a_member_a_reader_does_not_know_is_passed_over() -> None:
@@ -137,3 +153,4 @@ def test_the_example_storyboard_is_one_the_format_takes_and_its_files_are_there(
     assert files and all(Path(file).is_file() for file in [*files, found.mark])
     assert {scene.join for scene in board.scenes} == {"cut", "fade"}
     assert {scene.silent for scene in board.scenes} == {True, False}
+    assert {scene.shade for scene in board.scenes if scene.style == "statement"} == {None, "graded"}
