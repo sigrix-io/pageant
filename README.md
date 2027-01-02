@@ -355,7 +355,7 @@ hook has already run: the page, drawn for a time before 0, is the video's first 
 ### A vertical video from files you have
 
 A lesson films a product's page. A **storyboard** is a vertical video made of files: clips, pictures and
-cards, each under a line.
+cards, each with a line.
 
 ```bash
 pageant short notebook/short.py
@@ -366,7 +366,7 @@ renders the storyboard the file names as `STORYBOARD` into `notebook/out/noteboo
 `captions.vtt`, `report.md` and `report.json` (which lists each scene's first frame and length), and
 `lesson.json`, its page. It takes the `record` extra and
 ffmpeg, as recording does. `pageant example` writes one beside the example lesson, made of cards and a
-picture of the example's page.
+picture of the example's page, with two lines in large over it.
 
 ```python
 from pageant.storyboard import Card, Footage, Scene, Still, Storyboard
@@ -386,6 +386,17 @@ STORYBOARD = Storyboard(
   if anything. Each line is spoken on its own, and its scene lasts as long as it does, with the lead and the
   breath a lesson's line has, so a picture stays on its own line. A `silent` line is shown and not spoken,
   for as long as it takes to read.
+- **A line in large.** `Scene("Keep every note on *one page*.", Footage("desk.mp4"), silent=True, style="statement")` sets
+  a silent line large and heavy in the middle of the frame, with its `*starred*` part in the accent colour,
+  over a picture darkened evenly or, with `shade="graded"`, most behind the line. It takes three lines at most, about 40
+  characters; one that does not fit stops the run, and nothing is shrunk.
+- **Silent lines change on the beat.** Each lasts the fewest whole beats of the music it can be read in, or the
+  `beats` or `seconds` it gives; fewer than it takes to read stops the run, with the beats it needs. Pageant's beds
+  have their tempo, and a file of yours states it: `Music(file="score.mp3", tempo=120, first_beat=0.25)`. Nothing
+  listens to the file to find it. A file with no tempo has no beat, and a line lasts what it takes to read.
+- **The frame.** YouTube Shorts, Instagram Reels and TikTok each cover the edges of a vertical video.
+  `pageant.frame` has what each covers, as data, and the lines in large are drawn in what is left clear. So is
+  the product's mark, small, where a storyboard asks for it: `mark_corner="top-left"`.
 - **`Footage(file)`** is cut to its scene from `start`, scaled and cropped to cover the frame about `focus` (shares
   of its width and height; its middle unless it says), and its own sound is dropped. Nothing loops unless it
   is asked to (`loop=True`). **`Still(file)`** is a PNG, JPEG or WebP, held with a slow move in on its `focus`.
@@ -396,7 +407,8 @@ STORYBOARD = Storyboard(
 - **Every input is converted to BT.709**, high dynamic range included, which takes an ffmpeg built with `zscale`.
 - **The sound** is a lesson's mix at -14 LUFS, where Shorts play. `music=Music(bed="seeded")` is a bed of the
   video's own, `"none"` is no music, and `Music(file="score.mp3")` plays a file. A storyboard with no spoken
-  line has its music and no voice.
+  line has its music and no voice, and its report says nothing of a voice: it has how long each line was up
+  against how long it takes to read.
 - **`voice`, `speed`, `language` and `pronounce`** are a lesson's.
 
 A storyboard that cannot be rendered stops, naming every scene at fault, with nothing written and an earlier

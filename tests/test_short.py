@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ import pytest
 import short_check
 
 from pageant import bundle, cli, storyboard
+from pageant.frame import CLEAR, INSETS, Box, Inset, clear
 from pageant.storyboard import Card, Footage, Music, Refused, Scene, Still, Storyboard
 
 REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
@@ -34,7 +36,7 @@ REQUIRED = os.environ.get("PAGEANT_STUDIO_TESTS") == "required"
 try:
     import numpy as np
 
-    from pageant import narrate, report, short, studio
+    from pageant import music, narrate, report, short, studio
 except ModuleNotFoundError as missing:
     if REQUIRED:
         raise
@@ -149,6 +151,51 @@ def test_a_scene_lasts_its_line_or_what_it_takes_to_read_in_whole_frames() -> No
     assert [part.under for part in timed] == [0, short.FADE, 0, 0], "a scene runs on under the next one's fade"
 
 
+def _said(text: str, **more: Any) -> Scene:
+    return Scene(text, **{"show": Still("a.png"), "silent": True, "style": "statement", **more})
+
+
+def test_a_silent_scene_lasts_the_fewest_beats_it_can_be_read_in_or_as_long_as_it_says() -> None:
+    card = Card("Notebook")
+    scenes = [
+        Scene("x" * 50, card, silent=True),  # 3 s to read: four beats exactly
+        _said("x" * 50),  # and eight frames to come up: five
+        Scene("short", card, silent=True, beats=6),
+        Scene("short", card, silent=True, seconds=3.1),
+        Scene("spoken", card),
+        Scene("short", card, silent=True),
+        Scene("spoken", card),
+    ]
+    clips = {"scene 5": narrate.Clip(Path("a.wav"), 1.0), "scene 7": narrate.Clip(Path("b.wav"), 1.0)}
+
+    timed = short.plan(scenes, clips, music.BED.pulse)
+
+    # A beat is 45 frames. The spoken scene before a silent one runs on from 1.7 s to a beat; the last does not.
+    assert [part.frames for part in timed] == [180, 225, 270, 225, 135, 180, 102]
+
+
+def test_scenes_change_on_the_beat_to_the_frame_however_it_falls_between_frames() -> None:
+    beats = music.Pulse(60 / 97, 0.31)
+    timed = short.plan([_said("Read this."), *[_said("And this.", beats=5)] * 40], {}, beats)
+
+    due = [math.floor((beats.first + n * beats.beat) * 60 + 0.5) for n in range(400)]
+    starts = [part.start for part in timed[1:]]
+    assert set(starts) <= set(due)
+    counted = [due.index(start) for start in starts]
+    assert {b - a for a, b in zip(counted, counted[1:], strict=False)} == {5}, "no beat is gained or lost"
+    assert due[counted[0]] >= short.reads(timed[0].scene) * 60 > due[counted[0] - 1]
+
+
+def test_the_beat_is_the_beds_own_or_the_one_a_file_states() -> None:
+    def of(**more: Any) -> music.Pulse | None:
+        return short.pulse(_board(_said("Read this."), music=Music(**more)))
+
+    assert of() == of(bed="calm") == music.Pulse(music.BEAT, 0)
+    assert of(bed="seeded") == music.Pulse(60 / music.tuning("a-short").bpm, 0)
+    assert of(bed="none") is None and of(file="a.mp3") is None
+    assert of(file="a.mp3", tempo=120, first_beat=0.25) == music.Pulse(0.5, 0.25)
+
+
 # ── What stops it ────────────────────────────────────────────────────────────
 
 
@@ -218,10 +265,48 @@ def test_a_silent_scenes_clip_is_measured_before_anything_is_spoken(tmp_path: Pa
     clip, voice = _clip(tmp_path / "desk.mp4", 2), Tone()
     board = _board(Scene("1 spoken", Card("One")), Scene("Read this.", Footage(clip), silent=True), voice=voice)
 
-    with pytest.raises(Refused, match=r"Scene 2 .* needs 2\.40 s\."):
+    with pytest.raises(Refused, match=r"Scene 2 .* needs 3\.00 s\."):
         _render(board, tmp_path / "out")
 
     assert voice.said == []
+
+
+def test_a_scene_given_less_time_than_its_line_takes_to_read_stops_the_render_with_the_beats_it_needs(
+    tmp_path: Path,
+) -> None:
+    picture, voice = tmp_path / "page.png", Tone()
+    _ffmpeg("-f", "lavfi", "-i", "color=c=white:s=1080x1920:d=0.1", "-frames:v", "1", str(picture))
+    board = _board(
+        Scene("1 spoken", Card("One")),
+        _said("Read *this*.", show=Still(picture), beats=3),
+        _said("And this.", show=Still(picture), beats=4),
+        _said("And this too.", show=Still(picture), seconds=1),
+        voice=voice,
+    )
+
+    with pytest.raises(Refused) as refused:
+        _render(board, tmp_path / "out")
+
+    assert refused.value.reasons == (
+        "Scene 2 (“Read *this*.”): it is given 3 beats, and its line takes 2.53 s to read: it needs 4 beats.",
+        "Scene 4 (“And this too.”): it is given 1 s, and its line takes 2.53 s to read: it needs 4 beats.",
+    )
+    assert voice.said == [] and not (tmp_path / "out").exists()
+
+
+def test_a_file_that_goes_round_off_its_beat_stops_the_render(tmp_path: Path) -> None:
+    score, picture = tmp_path / "score.wav", tmp_path / "page.png"
+    _ffmpeg("-f", "lavfi", "-i", "sine=d=2.2", str(score))
+    _ffmpeg("-f", "lavfi", "-i", "color=c=white:s=1080x1920:d=0.1", "-frames:v", "1", str(picture))
+    board = _board(_said("Read this.", show=Still(picture)), music=Music(file=score, tempo=120))
+
+    with pytest.raises(Refused, match="started again is off its beat"):
+        _render(board, tmp_path / "out")
+
+    assert not (tmp_path / "out").exists()
+    short._looped(board, 2.1, short.pulse(board))
+    _ffmpeg("-f", "lavfi", "-i", "sine=d=2", str(score))
+    short._looped(board, 60, short.pulse(board))
 
 
 def test_a_clip_that_may_loop_is_not_too_short(tmp_path: Path) -> None:
@@ -377,6 +462,119 @@ def test_a_still_moves_in_evenly_about_its_point(tmp_path: Path) -> None:
     assert steps.min() > 0.3 and steps.max() < 0.8, steps
 
 
+# ── A line in large ──────────────────────────────────────────────────────────
+
+
+def test_what_the_players_leave_clear_is_clear_of_each() -> None:
+    assert clear([Inset("a", 10, 20, 30, 40, ""), Inset("b", 15, 5, 60, 7, "")], (100, 200)) == Box(40, 15, 40, 125)
+    assert len(INSETS) == 3 and CLEAR == clear()
+    for inset in INSETS:
+        assert CLEAR.left >= inset.left and CLEAR.top >= inset.top, inset.player
+        assert CLEAR.right <= 1080 - inset.right and CLEAR.bottom <= 1920 - inset.bottom, inset.player
+
+
+def test_the_film_is_told_what_is_up_in_each_frame() -> None:
+    scenes = [
+        _said("One."),
+        _said("Two.", shade="graded"),
+        Scene("Three.", Card("Three"), silent=True, join="fade"),
+        _said("Four.", join="fade"),
+    ]
+    timed = short.plan(scenes, {})
+
+    def up(index: int, at: int) -> tuple[Any, ...]:
+        seen = short.drawn(timed, index, at, True)
+        assert (seen["caption"] is None) != (seen["statement"] is None)
+        return tuple(seen[name] for name in ("up", "even", "graded", "mark"))
+
+    assert up(0, 0) == (1, 1, 0, 1), "the first line is on the cover"
+    assert 0 < up(1, 0)[0] < up(1, 3)[0] < 1 and up(1, 7)[0] == 1, "another comes up over eight frames"
+    assert up(1, 0)[1:] == (0, 1, 1), "the dark layer changes with the picture at a cut"
+    assert up(2, 3) == (1, 0, 0.5, 0.5) and up(2, 7) == (1, 0, 0, 0), "and comes and goes at a fade; a card has no mark"
+    assert up(3, 3)[1:] == (0.5, 0, 0.5)
+
+
+def _light(colour: np.ndarray) -> np.ndarray:
+    """WCAG's relative luminance of sRGB colours."""
+
+    share = colour / 255
+    linear = np.where(share <= 0.04045, share / 12.92, ((share + 0.055) / 1.055) ** 2.4)
+    return linear @ np.array([0.2126, 0.7152, 0.0722])
+
+
+def test_a_line_in_large_is_in_the_clear_frame_and_can_be_read_over_a_white_clip_and_a_black_one(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    clips = {}
+    for name in ("white", "black"):
+        clips[name] = tmp_path / f"{name}.mp4"
+        _ffmpeg(
+            *("-f", "lavfi", "-i", f"color=c={name}:s=1080x1920:r=30:d=4", "-c:v", "libx264", "-preset", "ultrafast"),
+            *("-pix_fmt", "yuv420p", str(clips[name])),
+        )
+    mark = tmp_path / "mark.svg"
+    mark.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#f00"/></svg>'
+    )
+    text = "Every line of it is *readable here* on three"
+    shown = [(name, shade) for shade in ("even", "graded") for name in clips]
+    board = _board(
+        *(_said(text, show=Footage(clips[name]), shade=shade) for name, shade in shown),
+        mark=mark,
+        mark_corner="top-right",
+    )
+
+    made = _render(board, tmp_path / "out", chromium)
+
+    folder = Path(made["bundle"])
+    assert short_check.problems(folder) == []
+    assert made["spoken"] == 0
+    beat = 45
+    starts = [scene["frame"] for scene in json.loads((folder / "report.json").read_text(encoding="utf-8"))["scenes"]]
+    assert starts == [n * 4 * beat for n in range(4)], "each changes on one of the bed's beats"
+    captions = (folder / "captions.vtt").read_text(encoding="utf-8")
+    assert captions.count("readable") == 4 and "*" not in captions and "00:00:03.000 --> " in captions
+    back = "scale=in_color_matrix=bt709:in_range=tv,format=rgb24"
+    for start, (name, shade) in zip(starts, shown, strict=True):
+        pick = f"select=eq(n\\,{start + 60}),{back}"
+        raw = _ffmpeg("-i", str(folder / "video.mp4"), "-vf", pick, "-frames:v", "1", "-f", "rawvideo", "-")
+        picture = np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(float)
+        red = (picture[..., 0] > 150) & (picture[..., 1] < 60)
+        down, across = np.nonzero(red)
+        assert down.min() >= CLEAR.top - 1 and across.max() <= CLEAR.right and across.min() > 540, (
+            "the mark, at the right"
+        )
+        white = picture.min(axis=2) > 225
+        accent = (picture[..., 0] > 225) & (picture[..., 2] < 130) & (picture[..., 1] > 170)
+        down, across = np.nonzero(white | accent)
+        assert CLEAR.left <= across.min() and across.max() < CLEAR.right, (name, shade)
+        assert CLEAR.top <= down.min() and down.max() < CLEAR.bottom, (name, shade)
+        assert down.max() - down.min() > 200, "three lines of it"
+        assert abs((down.min() + down.max()) / 2 - (CLEAR.top + CLEAR.height / 2)) < 20, "in the middle of the frame"
+        # The lightest the picture is beside the letters, clear of their soft edge, against each of their colours.
+        rows = picture[down.min() : down.max()]
+        behind = max(_light(rows[:, :20]).max(), _light(rows[:, -20:]).max())
+        for part in (white, accent):
+            letters = np.median(_light(picture[part]))
+            assert (letters + 0.05) / (behind + 0.05) >= 3, (name, shade)
+
+
+def test_a_line_too_long_for_three_lines_stops_the_render_naming_its_scene(
+    tmp_path: Path, chromium: str | None
+) -> None:
+    picture = tmp_path / "page.png"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=white:s=1080x1920:d=0.1", "-frames:v", "1", str(picture))
+    long, wide = "A line of so many words that it does not fit on three lines", "Incomprehensibilities"
+    board = _board(*(_said(text, show=Still(picture)) for text in ("This one fits.", long, wide)))
+
+    with pytest.raises(Refused) as refused:
+        _render(board, tmp_path / "out", chromium)
+
+    assert [reason.split(" (")[0] for reason in refused.value.reasons] == ["Scene 2", "Scene 3"]
+    assert "does not fit on three lines" in refused.value.reasons[0]
+    assert not (tmp_path / "out").exists()
+
+
 # ── The video ────────────────────────────────────────────────────────────────
 
 
@@ -477,9 +675,10 @@ def test_a_storyboard_with_no_spoken_line_has_its_music_and_no_voice(tmp_path: P
     folder = Path(made["bundle"])
     assert voice.said == [] and made["spoken"] == 0
     assert short_check.problems(folder) == []
-    assert made["frames"] == 144 + 206
+    assert made["frames"] == 180 + 225, "four beats of the bed, and five"
     loud = report.measure_loudness(folder / "video.mp4")
     assert loud.integrated == pytest.approx(-14, abs=1)
+    assert "voice" not in (folder / "report.md").read_text(encoding="utf-8").lower()
     assert "And read this one" in (folder / "captions.vtt").read_text(encoding="utf-8")
     assert "after the last line" not in (folder / "report.md").read_text(encoding="utf-8")
     assert (folder / "youtube.txt").read_text(encoding="utf-8") == "kept"

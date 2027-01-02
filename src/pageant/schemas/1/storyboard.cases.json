@@ -101,6 +101,53 @@
       }
     },
     {
+      "name": "a storyboard of statements",
+      "document": {
+        "format": "pageant-storyboard/1",
+        "page": {
+          "slug": "notebook-short",
+          "title": "Notebook, in large",
+          "summary": "What Notebook is."
+        },
+        "music": {
+          "file": "score.mp3",
+          "tempo": 120,
+          "first_beat": 0.25
+        },
+        "mark": "site/mark.svg",
+        "mark_corner": "top-left",
+        "scenes": [
+          {
+            "text": "Every note on *one page*.",
+            "silent": true,
+            "style": "statement",
+            "shade": "graded",
+            "beats": 8,
+            "footage": {
+              "file": "desk.mp4"
+            }
+          },
+          {
+            "text": "Nothing to set up.",
+            "silent": true,
+            "style": "statement",
+            "seconds": 4,
+            "still": {
+              "file": "page.png"
+            }
+          },
+          {
+            "text": "Try it today.",
+            "silent": true,
+            "style": "caption",
+            "card": {
+              "title": "Notebook"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "a storyboard with a member this reader does not know",
       "base": "the least a storyboard may say",
       "change": {
@@ -2465,6 +2512,201 @@
         "at": "/scenes/2/card/mark",
         "keyword": "type"
       }
+    },
+    {
+      "name": "a tempo written as text",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/tempo",
+        "value": "120"
+      },
+      "reason": {
+        "at": "/music/tempo",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a tempo too slow",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/tempo",
+        "value": 29
+      },
+      "reason": {
+        "at": "/music/tempo",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "a tempo too fast",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/tempo",
+        "value": 301
+      },
+      "reason": {
+        "at": "/music/tempo",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "a first beat written as text",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/first_beat",
+        "value": "0.25"
+      },
+      "reason": {
+        "at": "/music/first_beat",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a first beat before the music",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/first_beat",
+        "value": -0.1
+      },
+      "reason": {
+        "at": "/music/first_beat",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "a first beat over a minute in",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music/first_beat",
+        "value": 61
+      },
+      "reason": {
+        "at": "/music/first_beat",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "a corner at the foot",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/mark_corner",
+        "value": "bottom-left"
+      },
+      "reason": {
+        "at": "/mark_corner",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "a style Pageant has not",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/style",
+        "value": "banner"
+      },
+      "reason": {
+        "at": "/scenes/0/style",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "a shade Pageant has not",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/shade",
+        "value": "dark"
+      },
+      "reason": {
+        "at": "/scenes/0/shade",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "half a beat",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/beats",
+        "value": 4.5
+      },
+      "reason": {
+        "at": "/scenes/0/beats",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "no beats",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/beats",
+        "value": 0
+      },
+      "reason": {
+        "at": "/scenes/0/beats",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "sixty-five beats",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/0/beats",
+        "value": 65
+      },
+      "reason": {
+        "at": "/scenes/0/beats",
+        "keyword": "maximum"
+      }
+    },
+    {
+      "name": "seconds written as text",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/seconds",
+        "value": "4"
+      },
+      "reason": {
+        "at": "/scenes/1/seconds",
+        "keyword": "type"
+      }
+    },
+    {
+      "name": "a scene of no time",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/seconds",
+        "value": 0
+      },
+      "reason": {
+        "at": "/scenes/1/seconds",
+        "keyword": "minimum"
+      }
+    },
+    {
+      "name": "a scene of over a minute",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/seconds",
+        "value": 61
+      },
+      "reason": {
+        "at": "/scenes/1/seconds",
+        "keyword": "maximum"
+      }
     }
   ],
   "beyond": [
@@ -2551,6 +2793,180 @@
       },
       "reason": {
         "at": "/music"
+      }
+    },
+    {
+      "name": "a bed with a tempo",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/tempo",
+        "value": 80
+      },
+      "reason": {
+        "at": "/music/tempo"
+      }
+    },
+    {
+      "name": "a bed with a first beat",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/music/first_beat",
+        "value": 0
+      },
+      "reason": {
+        "at": "/music/first_beat"
+      }
+    },
+    {
+      "name": "a mark's corner with no mark",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "remove",
+        "path": "/mark"
+      },
+      "reason": {
+        "at": "/mark_corner"
+      }
+    },
+    {
+      "name": "a spoken scene given beats",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/1/beats",
+        "value": 4
+      },
+      "reason": {
+        "at": "/scenes/1/beats"
+      }
+    },
+    {
+      "name": "a spoken scene given seconds",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/1/seconds",
+        "value": 4
+      },
+      "reason": {
+        "at": "/scenes/1/seconds"
+      }
+    },
+    {
+      "name": "a scene given beats and seconds",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "add",
+        "path": "/scenes/0/seconds",
+        "value": 4
+      },
+      "reason": {
+        "at": "/scenes/0/seconds"
+      }
+    },
+    {
+      "name": "beats of a file with no tempo",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": {
+          "file": "score.mp3"
+        }
+      },
+      "reason": {
+        "at": "/scenes/0/beats"
+      }
+    },
+    {
+      "name": "beats with no music",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": {
+          "bed": "none"
+        }
+      },
+      "reason": {
+        "at": "/scenes/0/beats"
+      }
+    },
+    {
+      "name": "a first beat with no tempo",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "replace",
+        "path": "/music",
+        "value": {
+          "file": "score.mp3",
+          "first_beat": 1
+        }
+      },
+      "reason": {
+        "at": "/music/first_beat"
+      }
+    },
+    {
+      "name": "a statement that is spoken",
+      "base": "a storyboard with every member",
+      "change": {
+        "op": "add",
+        "path": "/scenes/1/style",
+        "value": "statement"
+      },
+      "reason": {
+        "at": "/scenes/1/style"
+      }
+    },
+    {
+      "name": "a statement over a card",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/2/style",
+        "value": "statement"
+      },
+      "reason": {
+        "at": "/scenes/2/style"
+      }
+    },
+    {
+      "name": "a statement with a star left open",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/text",
+        "value": "Nothing to *set up."
+      },
+      "reason": {
+        "at": "/scenes/1/text"
+      }
+    },
+    {
+      "name": "a statement of stars",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "replace",
+        "path": "/scenes/1/text",
+        "value": "* *"
+      },
+      "reason": {
+        "at": "/scenes/1/text"
+      }
+    },
+    {
+      "name": "a shade behind a caption",
+      "base": "a storyboard of statements",
+      "change": {
+        "op": "add",
+        "path": "/scenes/2/shade",
+        "value": "even"
+      },
+      "reason": {
+        "at": "/scenes/2/shade"
       }
     }
   ]

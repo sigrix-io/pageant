@@ -90,6 +90,7 @@ a storyboard names no address and no search.
 | `language` | no | The lines' language, at most 16 characters, such as `en-us`, which it is unless it says: what the voice speaks in, and the audio track's language tag. |
 | `music` | no | What plays under the lines: below. Left out, it is the calm bed. |
 | `mark` | no | The product's mark, which the cards draw: an SVG, PNG, JPEG or WebP file, its path at most 500 characters. |
+| `mark_corner` | no | `top-left` or `top-right`: the corner of what the players leave clear that the mark is drawn in, small, over every scene but a card. Left out, only the cards draw it. |
 | `scenes` | yes | The scenes, in order: from 1 to 60 of them, each as below. |
 
 ### `page`
@@ -115,6 +116,8 @@ a storyboard names no address and no search.
 | `file` | no | An audio file in place of a bed, looped to the video's length and faded out at its end: its path, at most 500 characters. |
 | `level` | no | How much of the track the mix keeps, from 0.01 to 1: 0.14, unless it says. |
 | `duck` | no | How far the voice presses the music down, from 0, not at all, to 6: 1, unless it says. |
+| `tempo` | no | The `file`'s beats a minute, from 30 to 300. Left out, its beat is not known. A bed has its own: `calm` is 80. |
+| `first_beat` | no | The time of the `file`'s first beat, from 0, which it is unless it says, to 60 seconds. |
 
 ### A scene
 
@@ -124,6 +127,10 @@ a storyboard names no address and no search.
 | `spoken` | no | What the voice says, where it says the line differently: at most 400 characters. |
 | `speed` | no | How fast the voice speaks this line, from 0.5 to 2, in place of the storyboard's `speed`. |
 | `silent` | no | `true` for a line that is shown and not spoken. |
+| `style` | no | How a silent line is drawn: `caption`, unless it says, in a box at the foot; or `statement`, large and heavy, on three lines at most, in the middle of what the players leave clear, over a darkened picture. A `*starred*` part of a statement is in the accent colour, and its stars are not shown. |
+| `shade` | no | How a statement's picture is darkened: `even`, unless it says, or `graded`, most behind the line. |
+| `beats` | no | How many beats of the music a silent scene lasts, from 1 to 64. Left out, the fewest its line can be read in. |
+| `seconds` | no | How long a silent scene lasts, from 0.5 to 60, in place of `beats`. It runs on to a beat, where there is one. |
 | `join` | no | How the scene before gives way to this one: `cut`, unless it says, or `fade`, a cross-fade of half a second. |
 | `footage` | no | A video clip: below. |
 | `still` | no | A picture: below. |
@@ -167,7 +174,12 @@ A reader refuses a storyboard that breaks one of these, and the case table's `be
 
 - A scene shows one of `footage`, `still` and `card`: not none, and not two.
 - The first scene does not `fade`: there is none before it.
-- A `silent` scene has no `spoken` and no `speed`.
+- A `silent` scene has no `spoken` and no `speed`, and a scene that is not has no `beats` and no `seconds`.
+- A scene has `beats` or `seconds`, not both, and `beats` only where the music has a tempo.
+- A `statement` is `silent` and is not over a `card`. Its stars are in pairs, with words beside them. `shade` is a
+  statement's alone.
+- `tempo` and `first_beat` are a `file`'s, and `first_beat` is beside a `tempo`.
+- `mark_corner` is beside a `mark`.
 - `music` names a `bed` or a `file`, not both, and a bed the reader has. A new bed needs no new version.
 
 And a renderer refuses, naming each scene, before it writes anything:
@@ -175,10 +187,15 @@ And a renderer refuses, naming each scene, before it writes anything:
 - a file that is not there, or is not what the scene shows it as;
 - a clip or a still smaller, as it is shown, than the frame, 1080×1920, in its width or its height;
 - a clip with less left after its `start` than its scene lasts, unless it may `loop`. A spoken scene lasts
-  its line with 0.25 s before it and 0.45 s after, and a silent one 60 ms a character and never under 2.4 s;
-  each is rounded up to a whole frame, of 60 a second. A scene runs on for the half second of a fade into the
+  its line with 0.25 s before it and 0.45 s after. A silent one lasts what its line takes to read, 60 ms a character
+  and never under 2.4 s, and 8 frames more for a statement, which comes up over them; or its `beats` or `seconds`.
+  Each is rounded up to a whole frame, of 60 a second. Where the music has a tempo, a silent scene starts on a
+  beat and ends on one: it, and a spoken scene before it, run on to the next. A scene runs on for the half second of a fade into the
   next, and its clip has to last that too. What a line lasts is known once it is spoken, so a spoken
-  scene's clip is checked then.
+  scene's clip is checked then;
+- a silent scene given fewer `beats` or `seconds` than its line takes to read, with the beats it needs;
+- a statement that does not fit on three lines, or has a word wider than the frame: nothing is shrunk to fit;
+- a `file` with a `tempo` that ends before the video does and, started again, would be off its beat.
 
 ## What a reader does
 
